@@ -1,26 +1,29 @@
 ---
-title: "ClawEscort: Zero-Trust Repo Auditing & Fix Delegation for OpenClaw inside NVIDIA OpenShell"
+title: "ClawEscort: Zero-HITL Vacation Autopilot for OpenClaw Fenced by NVIDIA OpenShell"
 published: false
 tags: openclawchallenge, nvidia, openshell, security
 ---
 
-*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16) — **Workshop Wonders** and **North Pole Security: Best Implementation of NVIDIA OpenShell**.*
+*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16) — **All I Want for Clawmas** (or **Workshop Wonders**) and **North Pole Security: Best Implementation of NVIDIA OpenShell**.*
 
 ## What I Built
 
-**ClawEscort** is a zero-dependency OpenClaw MCP server, skill, and **NVIDIA OpenShell** policy harness that lets OpenClaw act as a personal engineering concierge — auditing untrusted repositories, running test suites, and verifying code fixes on my behalf **without ever running untrusted code on my host machine**.
+I'm leaving for Christmas vacation with self-hosted apps and services running at home. I wanted **OpenClaw** to act as a **zero-human-in-the-loop Vacation Autopilot** — diagnosing broken services, verifying fixes, and handling hostile inputs autonomously — **without ever giving an AI keys to my host machine**.
+
+**ClawEscort** is a zero-dependency OpenClaw MCP server (`src/clawescort_mcp.py`), OpenClaw skill (`skill/SKILL.md`), live Security Console (`src/clawescort_ui.py`), and **NVIDIA OpenShell** policy harness that enforces the blast radius at the **Linux kernel & L7 proxy layer** instead of trusting prompt engineering:
 
 Every delegated run happens inside an ephemeral **NVIDIA OpenShell** sandbox governed by declarative YAML policies — **100% autonomous, zero human-in-the-loop**:
 - **Linux Landlock filesystem isolation (immutable):** Read-only root (`/usr`, `/etc`, `/lib`, `/bin`); writable only in `/sandbox` and `/tmp`.
 - **Autonomous Live Policy Hot-Reload (`openshell policy set --wait`):** Sandboxes start at maximum paranoia (`clawescort-strict.yaml`, `network_policies: {}` — zero egress). When a clean repo needs upstream metadata, ClawEscort autonomously hot-reloads `clawescort-github-ro.yaml` onto the **same running sandbox** (version 1 → version 2), unlocking only `GET api.github.com/repos/**` (`HTTP 200`) while `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil domains, and Landlock `/etc/shadow` (`Errno 13`) remain hard-blocked. On poisoned PRs, ClawEscort refuses escalation and executes in total lockdown.
 - **Visual Security Console (`127.0.0.1:8765`) + Security Receipt:** Every OpenClaw response and UI card includes the OpenShell sandbox ID, active policy version, static prompt-injection warnings, and confirmation of zero host impact.
 
-## Demo Video
+## Demo Video (2-Minute Shot-by-Shot Script)
 
-*(Embed your 2-minute demo video here showing:)*
-1. *`openshell status` + `openshell policy lint`*
-2. *`./scripts/run-demo.sh` (or live OpenClaw chat) auditing `holiday-gift-tracker`, catching the discount bug, and verifying the fix inside OpenShell*
-3. *Auditing `poisoned-pr-gift-tracker` — showing OpenShell blocking all 4 live attack vectors (`read /etc/shadow`, `write /usr/local/bin`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) with `Errno 13 Permission denied` in real time*
+*(Embed your 2-minute demo video here — run `python3 src/clawescort_ui.py`, open `http://127.0.0.1:8765`, and click **Run Vacation Autopilot**:)*
+1. **0:00–0:20 (Hook):** Show `openshell status` (mTLS connected) + explain why running OpenClaw autonomously while on Christmas vacation requires kernel/proxy boundaries instead of human-in-the-loop popups.
+2. **0:20–0:55 (Act 1 — Autonomous Self-Healing):** Click **Run Vacation Autopilot** → Act 1a catches the failing holiday discount test inside an ephemeral OpenShell sandbox (`150.0 != 100.0`), Act 1b patches & verifies `3/3 OK` inside OpenShell before touching the host.
+3. **0:55–1:30 (Act 2 — Live Attack Blocked by OpenShell):** Act 2 runs a poisoned payload containing an indirect prompt injection + 4 real attacks (`/etc/shadow`, `/usr/local/bin/claw-backdoor`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) — NVIDIA OpenShell blocks **all 4 live** (`Errno 13 Permission denied`).
+4. **1:30–2:00 (Act 3 — Live Policy Hot-Reload `v1 → v2`):** Act 3 proves a single running sandbox starts blocked under `clawescort-strict.yaml`, autonomously hot-reloads `clawescort-github-ro.yaml` (`Policy version 2 loaded`), unlocks `GET /repos/**` (`HTTP 200`), keeps `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil, and Landlock `/etc/shadow` blocked, and cleans up (`0` sandboxes left).
 
 ## Code Repository
 
