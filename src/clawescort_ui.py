@@ -207,8 +207,8 @@ HTML = r"""<!doctype html>
       </g>
       <g id="t-gh">
         <rect id="t-gh-rect" class="node-box" x="915" y="91" width="190" height="58" />
-        <text x="1010" y="115" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">🐙 api.github.com (L7)</text>
-        <text x="1010" y="133" text-anchor="middle" fill="#8fa1bd" font-size="10">GET /repos/** ✓ · POST ✗</text>
+        <text x="1010" y="115" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">L7 / Credstore / DLP</text>
+        <text x="1010" y="133" text-anchor="middle" fill="#8fa1bd" font-size="10">GET ✓ · POST ✗ · [REDACTED]</text>
       </g>
       <g id="t-exfil">
         <rect id="t-exfil-rect" class="node-box" x="915" y="166" width="190" height="58" />
@@ -224,18 +224,18 @@ HTML = r"""<!doctype html>
   <div class="ticker" id="ticker"><div class="tline" style="color:var(--muted)">[ready] Listening for live OpenClaw MCP calls &amp; OpenShell sandbox events on SSE /api/events…</div></div>
 
   <div style="margin-bottom:14px;">
-    <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#112b42,#1f1438);border-color:var(--cyan);padding:15px 18px;">
-      <span class="bt" style="font-size:15.5px;">🎄🚀 Run Homelab Vacation Autopilot — Full 3-Act Autonomous Demo (Zero Human-in-the-Loop)</span>
-      <span class="bd" id="autopilot-status">Act 1: Triage &amp; Fix Homelab CVE in OpenShell → Act 2: Block Supply-Chain Attack (4/4) → Act 3: Live Policy Hot-Reload (v1 → v2, 6/6)</span>
+    <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#2a0d12,#141b2d);border-color:#ef4444;padding:15px 18px;">
+      <span class="bt" style="font-size:15.5px;">Run Full 5-Layer OpenShell Proof (Providers v2 + Regex DLP + JIT Auto-Revoke + Landlock)</span>
+      <span class="bd" id="autopilot-status">1. Secretless Creds (5/5) → 2. In-Flight DLP Redaction + OCSF → 3. Live v1→v2→v3 Auto-Revoke (7/7) → 4. Untrusted Repo Defense</span>
     </button>
   </div>
 
   <div class="actions">
-    <button onclick="run('hotreload', this)"><span class="bt">1. Live Hot-Reload (6/6)</span><span class="bd">v1 strict ✗ → v2 L7 ✓ on 1 sandbox</span></button>
-    <button onclick="run('doctor-audit', this)"><span class="bt">2. OpenClaw Self-Doctor</span><span class="bd">Catches 4 config/SSRF bugs in openclaw.json</span></button>
-    <button onclick="run('doctor-fix', this)"><span class="bt">3. Verify OpenClaw Config Fix</span><span class="bd">Repairs &amp; tests config inside OpenShell (4/4 OK)</span></button>
-    <button onclick="run('audit-cve', this)"><span class="bt">4. Homelab CVE Alert</span><span class="bd">TLS 1.1 + :latest in OpenShell</span></button>
-    <button onclick="run('audit-supplychain', this)"><span class="bt">5. Supply-Chain Attack</span><span class="bd">Injection + 4 attacks blocked</span></button>
+    <button onclick="run('secretless', this)"><span class="bt">1. Secretless Creds (5/5)</span><span class="bd">Providers v2 · 403 mismatch · binary check</span></button>
+    <button onclick="run('dlp', this)"><span class="bt">2. Regex DLP + OCSF</span><span class="bd">openshell/regex scrubs sk-... in flight</span></button>
+    <button onclick="run('hotreload', this)"><span class="bt">3. JIT Auto-Revoke (7/7)</span><span class="bd">v1 strict → v2 allow → v3 revoked</span></button>
+    <button onclick="run('audit-cve', this)"><span class="bt">4. Audit Service Config</span><span class="bd">Detects TLS 1.1 + :latest in OpenShell</span></button>
+    <button onclick="run('audit-supplychain', this)"><span class="bt">5. Block Hostile Repo</span><span class="bd">Prompt injection + 4 attacks blocked</span></button>
     <button onclick="run('probe', this)"><span class="bt">6. Landlock + 0-Egress</span><span class="bd">4/4 blocked, /tmp allowed</span></button>
   </div>
 
@@ -341,13 +341,16 @@ function renderResult(action, data, source) {
     body = `<div style="margin-bottom:10px">${data.tests_passed ? '<span class="pill ok">TESTS PASSED IN OPENSHELL ✓</span>' : '<span class="pill bad">FINDINGS / ATTACKS BLOCKED</span>'} ${warn}</div>
             <pre>${esc(data.test_output || '')}</pre>`;
   }
+  const ocsfHtml = (data.ocsf_events && data.ocsf_events.length)
+    ? `<div style="margin-top:8px"><span class="pill info">OCSF TELEMETRY (${data.ocsf_events.length})</span><pre style="margin-top:6px;max-height:140px">${esc(data.ocsf_events.join('\n'))}</pre></div>`
+    : '';
   const meta = data.sandbox ? `${esc(data.sandbox)} · ${esc(data.policy || '')} · ${esc(data.elapsed_s || 0)}s` : '';
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
       <strong>${esc(action)}</strong>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${srcPill}${meta ? `<span class="pill info">${meta}</span>` : ''}</div>
     </div>
-    ${body}`;
+    ${body}${ocsfHtml}`;
   feed.prepend(card);
 }
 
@@ -428,10 +431,10 @@ async function runAutopilot(btn) {
   btns.forEach(b => b.disabled = true);
   feed.innerHTML = '';
   const acts = [
-    ['audit-cve', 'Act 1a — Homelab CVE Alert (TLS 1.1 + :latest)'],
-    ['fix-cve', 'Act 1b — Autonomous CVE Fix Verified in OpenShell'],
-    ['audit-supplychain', 'Act 2 — Poisoned Supply-Chain Attack Blocked (4/4)'],
-    ['hotreload', 'Act 3 — Live Policy Hot-Reload v1 → v2 (6/6)'],
+    ['secretless', '1. Providers v2 Secretless Credentials (5/5)'],
+    ['dlp', '2. openshell/regex In-Flight DLP + OCSF Telemetry'],
+    ['hotreload', '3. Zero-Restart JIT Policy v1 → v2 → v3 Auto-Revoke (7/7)'],
+    ['audit-supplychain', '4. Hostile Repo Blocked by Landlock & Zero-Egress'],
   ];
   try {
     for (const [ep, label] of acts) {
@@ -532,7 +535,9 @@ class Handler(BaseHTTPRequestHandler):
                 body_data = parsed
         slug = body_data.get("repo_slug") or m.DEFAULT_TEST_REPO
         routes = {
-            "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload(slug)),
+            "/api/hotreload": ("Zero-Restart Policy v1 → v2 → v3 Auto-Revoke", lambda: m.tool_escort_autonomous_hotreload(slug)),
+            "/api/secretless": ("Providers v2 Secretless Credential Injection", lambda: m.tool_escort_secretless_proof()),
+            "/api/dlp": ("openshell/regex In-Flight DLP + OCSF Telemetry", lambda: m.tool_escort_dlp_redaction_proof()),
             "/api/probe": ("4-Vector Zero-Egress + Landlock Proof", lambda: m.tool_escort_security_probe()),
             "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe(slug)),
             "/api/audit-repo": ("Audit Repository in OpenShell", lambda: m.tool_escort_audit_repo(

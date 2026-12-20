@@ -54,6 +54,16 @@ TOOLS = [
         },
     },
     {
+        "name": "escort_secretless_proof",
+        "description": "Prove OpenShell Providers v2 secretless credential injection (opaque placeholder in sandbox, real token injected out-of-band on exact endpoint, 403 credential_endpoint_mismatch on cross-host exfil, L7 POST deny, and binary attribution).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_dlp_redaction_proof",
+        "description": "Prove live in-flight secret redaction via openshell/regex supervisor middleware and OCSF FINDING:CREATE telemetry.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "escort_security_probe",
         "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -118,6 +128,8 @@ ENDPOINT_MAP = {
     "escort_status": ("GET", "/api/status"),
     "escort_audit_repo": ("POST", "/api/audit-repo"),
     "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
+    "escort_secretless_proof": ("POST", "/api/secretless"),
+    "escort_dlp_redaction_proof": ("POST", "/api/dlp"),
     "escort_security_probe": ("POST", "/api/probe"),
     "escort_l7_probe": ("POST", "/api/l7-probe"),
     "escort_self_doctor_audit": ("POST", "/api/doctor-audit"),
