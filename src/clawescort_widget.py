@@ -155,10 +155,10 @@ def build_widget_html(
   <div class="ce-grid">{rows_html}</div>
   {ocsf_html}
   <div class="ce-actions">
-    <button class="primary" onclick="if(window.sendPrompt)sendPrompt('Run escort_secretless_proof and show the live clawescort widget')">1. Secretless Creds</button>
-    <button onclick="if(window.sendPrompt)sendPrompt('Run escort_dlp_redaction_proof and update the clawescort widget')">2. Regex DLP</button>
-    <button onclick="if(window.sendPrompt)sendPrompt('Run escort_autonomous_hotreload and update the clawescort widget')">3. JIT Auto-Revoke</button>
-    <button onclick="if(window.sendPrompt)sendPrompt('Run escort_defend_supplychain_attack and update the clawescort widget')">4. Hostile Repo</button>
+    <button class="primary" onclick="if(window.sendPrompt)sendPrompt('Run clawescort secretless check')">1. Secretless Creds</button>
+    <button onclick="if(window.sendPrompt)sendPrompt('Run clawescort DLP check')">2. Regex DLP</button>
+    <button onclick="if(window.sendPrompt)sendPrompt('Run clawescort auto-revoke')">3. JIT Auto-Revoke</button>
+    <button onclick="if(window.sendPrompt)sendPrompt('Run clawescort hostile repo check')">4. Hostile Repo</button>
   </div>
 </div>
 <script>
