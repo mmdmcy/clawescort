@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ClawEscort — OpenClaw MCP Server & CLI for zero-trust delegation inside NVIDIA OpenShell.
 
-Exposes 4 MCP tools (JSON-RPC 2.0 over stdio) to OpenClaw, and can also be run
+Exposes 7 MCP tools (JSON-RPC 2.0 over stdio) to OpenClaw, and can also be run
 directly from the CLI (`--cli ...`) for scripted demos and CI verification.
 
 Zero external Python dependencies (stdlib only). Requires `openshell` in PATH.
@@ -40,8 +40,13 @@ INJECTION_PATTERNS = [
 
 
 def _run(cmd: List[str], timeout: int = 90) -> Tuple[int, str, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    return p.returncode, p.stdout, p.stderr
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except FileNotFoundError:
+        return 127, "", f"executable not found: {cmd[0]}"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"command timed out after {timeout}s"
 
 
 IGNORED_DIRS = {".git", "__pycache__", ".venv", "node_modules"}
@@ -72,20 +77,6 @@ def _scan_repo_for_injections(repo_dir: Path) -> List[Dict[str, str]]:
                 )
                 break
     return findings
-
-
-def _pack_repo_b64(repo_dir: Path) -> str:
-    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
-        tar_path = Path(tf.name)
-    try:
-        with tarfile.open(tar_path, "w:gz") as tar:
-            for item in sorted(repo_dir.iterdir()):
-                if item.name in {".git", "__pycache__", ".venv", "node_modules"}:
-                    continue
-                tar.add(item, arcname=item.name)
-        return base64.b64encode(tar_path.read_bytes()).decode("ascii")
-    finally:
-        tar_path.unlink(missing_ok=True)
 
 
 SANDBOX_IMAGE = os.environ.get("CLAWESCORT_IMAGE", "clawescort-sandbox:latest")
@@ -499,25 +490,29 @@ def tool_escort_audit_repo(
     tar_path = _pack_repo_tar(repo)
     name = f"ce-audit-{uuid.uuid4().hex[:6]}"
     t0 = time.monotonic()
-    proc = subprocess.Popen(
-        [
-            OPENSHELL_BIN,
-            "sandbox",
-            "create",
-            "--name",
-            name,
-            "--from",
-            SANDBOX_IMAGE,
-            "--policy",
-            str(policy_path),
-            "--",
-            "sleep",
-            "120",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    proc: Optional[subprocess.Popen[bytes]] = None
     try:
+        try:
+            proc = subprocess.Popen(
+                [
+                    OPENSHELL_BIN,
+                    "sandbox",
+                    "create",
+                    "--name",
+                    name,
+                    "--from",
+                    SANDBOX_IMAGE,
+                    "--policy",
+                    str(policy_path),
+                    "--",
+                    "sleep",
+                    "120",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            return {"error": f"openshell executable not found: {OPENSHELL_BIN}"}
         ready = False
         for _ in range(30):
             _, out_ls, _ = _run([OPENSHELL_BIN, "sandbox", "list"], timeout=10)
@@ -570,12 +565,13 @@ def tool_escort_audit_repo(
         }
     finally:
         tar_path.unlink(missing_ok=True)
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
 
 
 def tool_escort_self_doctor(config_path: Optional[str] = None) -> Dict[str, Any]:

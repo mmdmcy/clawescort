@@ -19,7 +19,7 @@ BASE_URL = os.environ.get("CLAWESCORT_URL", "http://127.0.0.1:8765")
 
 TOOLS = [
     {
-        "name": "escort_status",
+        "name": "escort_policy_status",
         "description": "Check NVIDIA OpenShell gateway mTLS status and ClawEscort strict policy lint.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
@@ -114,6 +114,7 @@ TOOLS = [
 ]
 
 ENDPOINT_MAP = {
+    "escort_policy_status": ("GET", "/api/status"),
     "escort_status": ("GET", "/api/status"),
     "escort_audit_repo": ("POST", "/api/audit-repo"),
     "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),

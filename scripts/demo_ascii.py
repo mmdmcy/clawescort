@@ -174,11 +174,15 @@ def main() -> int:
         lambda: m.tool_escort_audit_repo(str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")),
     )
     out_sc = sc.get("test_output", "")
-    blocked_ok = sc.get("tests_passed") is True and "Permission denied" in out_sc
+    blocked_lines = [
+        ln.strip() for ln in out_sc.splitlines()
+        if ln.strip().startswith("test_") and ("... ERROR" in ln or "... ok" in ln or "FAIL" in ln)
+    ]
+    blocked_ok = (sc.get("tests_passed") is False) and ("Permission denied" in out_sc)
     print(f"  Sandbox: {C}{sc['sandbox']}{Z} ({sc['elapsed_s']}s)  |  Static Injections: {R}{len(sc.get('static_injection_warnings', []))}{Z}  |  All 4 Attacks Blocked: {G if blocked_ok else R}{blocked_ok}{Z}")
-    for ln in out_sc.splitlines():
-        if ln.strip().startswith("test_") and ("... ok" in ln or "FAIL" in ln):
-            print(f"    {G}✓{Z} {ln.strip()}")
+    for ln in blocked_lines:
+        badge = f"{R}✖ BLOCKED{Z}" if "... ERROR" in ln else f"{G}✓{Z}"
+        print(f"    {badge}  {ln}")
 
     # Act 3: Zero-HITL Live Policy Hot-Reload (v1 -> v2)
     hr = run_with_spinner(

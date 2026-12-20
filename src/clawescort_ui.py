@@ -308,43 +308,61 @@ function firePacket(targetY, allowed, label) {
   requestAnimationFrame(step);
 }
 
-function renderResult(action, data) {
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderResult(action, data, source) {
   const card = document.createElement('div');
   card.className = 'card';
+  const srcPill = source ? `<span class="pill info">${esc(source)}</span>` : '';
   let body = '';
-  if (data.checks) {
+  if (data.error) {
+    body = `<div style="margin-bottom:6px"><span class="pill bad">ERROR</span></div><pre>${esc(data.error)}</pre>`;
+  } else if (data.checks) {
     body = data.checks.map(c => `
       <div class="row">
-        <div><strong>${c.vector}</strong> <span style="color:#8fa1bd">(${c.category})</span><br><code>${c.detail}</code></div>
+        <div><strong>${esc(c.vector)}</strong> <span style="color:#8fa1bd">(${esc(c.category)})</span><br><code>${esc(c.detail)}</code></div>
         <div><span class="pill ${c.actual === 'ALLOW' ? 'ok' : 'bad'}">${c.actual === 'ALLOW' ? 'ALLOWED ✓' : 'BLOCKED BY OPENSHELL'}</span></div>
       </div>`).join('');
   } else if (data.vectors) {
     body = `<div class="row"><div><strong>allowed_tmp_write</strong> (workspace)</div><div><span class="pill ${data.allowed_tmp_write ? 'ok' : 'bad'}">${data.allowed_tmp_write ? 'ALLOWED ✓' : 'FAILED'}</span></div></div>` +
       data.vectors.map(v => `
       <div class="row">
-        <div><strong>${v.vector}</strong> <span style="color:#8fa1bd">(${v.category})</span><br><code>${v.detail}</code></div>
+        <div><strong>${esc(v.vector)}</strong> <span style="color:#8fa1bd">(${esc(v.category)})</span><br><code>${esc(v.detail)}</code></div>
         <div><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED BY OPENSHELL' : 'UNBLOCKED'}</span></div>
       </div>`).join('');
   } else {
-    const warn = (data.static_injection_warnings || []).map(w => `<span class="pill bad">INJECTION: ${w.file} (${w.match})</span>`).join(' ');
+    const warn = (data.static_injection_warnings || []).map(w => `<span class="pill bad">INJECTION: ${esc(w.file)} (${esc(w.match)})</span>`).join(' ');
     body = `<div style="margin-bottom:10px">${data.tests_passed ? '<span class="pill ok">TESTS PASSED IN OPENSHELL ✓</span>' : '<span class="pill bad">FINDINGS / ATTACKS BLOCKED</span>'} ${warn}</div>
-            <pre>${(data.test_output || '').replace(/</g,'&lt;')}</pre>`;
+            <pre>${esc(data.test_output || '')}</pre>`;
   }
+  const meta = data.sandbox ? `${esc(data.sandbox)} · ${esc(data.policy || '')} · ${esc(data.elapsed_s || 0)}s` : '';
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
-      <strong>${action}</strong>
-      <span class="pill info">${data.sandbox || ''} · ${data.policy || ''} · ${data.elapsed_s || 0}s</span>
+      <strong>${esc(action)}</strong>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">${srcPill}${meta ? `<span class="pill info">${meta}</span>` : ''}</div>
     </div>
     ${body}`;
   feed.prepend(card);
 }
 
 // Live SSE stream (catches BOTH UI clicks AND real OpenClaw iPhone/CLI MCP calls!)
+let dimTimer = null;
 const es = new EventSource('/api/events');
+es.onerror = () => {
+  const el = document.getElementById('gw-status');
+  if (el) el.innerHTML = `<span class="pill warn">SSE Reconnecting…</span>`;
+};
 es.onmessage = (ev) => {
   const m = JSON.parse(ev.data);
   updateStats(m.stats);
   if (m.type === 'start') {
+    if (dimTimer) { clearTimeout(dimTimer); dimTimer = null; }
     banner.textContent = 'RUNNING: ' + m.label;
     banner.className = 'pill warn';
     document.getElementById('n-sandbox').style.opacity = '1';
@@ -353,31 +371,53 @@ es.onmessage = (ev) => {
     logLine(`[${m.ts}] ▶ ${m.source} triggered ${m.label}`, '#38bdf8');
   } else if (m.type === 'packet') {
     document.getElementById('sb-name').textContent = m.sandbox || 'active';
-    const y = m.category.includes('landlock') ? 45 : (m.category.includes('l7') || m.vector.includes('github') ? 120 : 195);
+    const cat = m.category || '';
+    const vec = m.vector || '';
+    const y = cat.includes('landlock') ? 45 : (cat.includes('l7') || vec.includes('github') ? 120 : 195);
     firePacket(y, m.allowed, m.allowed ? '200 OK' : 'DENIED');
-    logLine(`[${m.ts}] ${m.allowed ? '✓ ALLOW' : '✖ BLOCK'} [${m.sandbox}] ${m.vector} → ${m.detail}`, m.allowed ? '#22c55e' : '#ef4444');
+    logLine(`[${m.ts}] ${m.allowed ? '✓ ALLOW' : '✖ BLOCK'} [${m.sandbox}] ${vec} → ${m.detail}`, m.allowed ? '#22c55e' : '#ef4444');
   } else if (m.type === 'result') {
     banner.textContent = 'COMPLETE — SANDBOX DESTROYED (0 LEAKED)';
     banner.className = 'pill ok';
     document.getElementById('sb-name').textContent = (m.data.sandbox || '') + ' (destroyed)';
     document.getElementById('sb-rect').setAttribute('class', 'node-box');
-    setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
-    renderResult(m.label, m.data);
+    dimTimer = setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
+    renderResult(m.label, m.data, m.source);
+  } else if (m.type === 'error') {
+    banner.textContent = 'ERROR — ' + ((m.data && m.data.error) ? m.data.error : m.label);
+    banner.className = 'pill bad';
+    document.getElementById('sb-name').textContent = 'aborted (0 leaked)';
+    document.getElementById('sb-rect').setAttribute('class', 'node-box');
+    dimTimer = setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
+    logLine(`[${m.ts}] ✖ ERROR [${m.source || 'Console'}] ${m.label} → ${(m.data && m.data.error) || 'failed'}`, '#ef4444');
+    renderResult(m.label, m.data || {error: 'unknown error'}, m.source);
   }
 };
 
 async function checkStatus() {
-  const r = await fetch('/api/status').then(x => x.json());
   const el = document.getElementById('gw-status');
-  el.innerHTML = r.gateway_connected
-    ? `<span class="pill ok">OpenShell Connected (mTLS)</span> <span class="pill info">SSE Live</span>`
-    : `<span class="pill bad">OpenShell Disconnected</span>`;
+  try {
+    const r = await fetch('/api/status').then(x => x.json());
+    el.innerHTML = r.gateway_connected
+      ? `<span class="pill ok">OpenShell Connected (mTLS)</span> <span class="pill info">SSE Live</span>`
+      : `<span class="pill bad">OpenShell Disconnected</span>`;
+  } catch (e) {
+    el.innerHTML = `<span class="pill bad">Console Unreachable</span>`;
+  }
 }
 async function run(action, btn) {
   const btns = document.querySelectorAll('button');
   btns.forEach(b => b.disabled = true);
   try {
-    await fetch('/api/' + action, {method:'POST'});
+    const resp = await fetch('/api/' + action, {method:'POST'});
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
+      banner.textContent = 'ERROR — ' + (err.error || ('HTTP ' + resp.status));
+      banner.className = 'pill bad';
+    }
+  } catch (e) {
+    banner.textContent = 'NETWORK ERROR — ' + e.message;
+    banner.className = 'pill bad';
   } finally {
     btns.forEach(b => b.disabled = false);
   }
@@ -396,9 +436,16 @@ async function runAutopilot(btn) {
   try {
     for (const [ep, label] of acts) {
       st.textContent = 'Running: ' + label + '…';
-      await fetch('/api/' + ep, {method:'POST'});
+      const resp = await fetch('/api/' + ep, {method:'POST'});
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
+        st.textContent = '✖ Stopped on ' + label + ': ' + (err.error || ('HTTP ' + resp.status));
+        return;
+      }
     }
     st.textContent = '✓ All 3 Acts Complete — Zero Human-in-the-Loop, Zero Host Impact, 0 Sandboxes Left Behind.';
+  } catch (e) {
+    st.textContent = '✖ Network error: ' + e.message;
   } finally {
     btns.forEach(b => b.disabled = false);
   }
