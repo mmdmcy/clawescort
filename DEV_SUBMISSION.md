@@ -24,7 +24,7 @@ Every delegated run happens inside an ephemeral (`--no-keep`) **NVIDIA OpenShell
 
 ## Code Repository
 
-*(Link your public GitHub repository for `clawescort` here.)*
+[https://github.com/mmdmcy/clawescort](https://github.com/mmdmcy/clawescort)
 
 ## How I Used OpenClaw & NVIDIA OpenShell
 
@@ -35,7 +35,7 @@ Every delegated run happens inside an ephemeral (`--no-keep`) **NVIDIA OpenShell
 ## Reproduce It Yourself
 
 ```bash
-git clone <YOUR_GITHUB_REPO_URL>
+git clone https://github.com/mmdmcy/clawescort.git
 cd clawescort
 docker build -t clawescort-sandbox:latest .
 openshell policy lint policy/clawescort-strict.yaml
