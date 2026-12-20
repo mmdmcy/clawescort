@@ -240,25 +240,29 @@ def tool_escort_autonomous_hotreload(repo_slug: str = DEFAULT_TEST_REPO) -> Dict
                 return json.loads(line.split("CE_JSON:", 1)[1])
         return {"raw_rc": rc, "stdout": out[-300:], "stderr": err[-300:]}
 
-    proc = subprocess.Popen(
-        [
-            OPENSHELL_BIN,
-            "sandbox",
-            "create",
-            "--name",
-            name,
-            "--from",
-            SANDBOX_IMAGE,
-            "--policy",
-            str(DEFAULT_POLICY),
-            "--",
-            "sleep",
-            "90",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    proc: Optional[subprocess.Popen[bytes]] = None
     try:
+        try:
+            proc = subprocess.Popen(
+                [
+                    OPENSHELL_BIN,
+                    "sandbox",
+                    "create",
+                    "--name",
+                    name,
+                    "--from",
+                    SANDBOX_IMAGE,
+                    "--policy",
+                    str(DEFAULT_POLICY),
+                    "--",
+                    "sleep",
+                    "90",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            return {"error": f"openshell executable not found: {OPENSHELL_BIN}"}
         # Wait until sandbox is Ready (usually 2-4 seconds)
         ready = False
         for _ in range(30):
@@ -349,12 +353,13 @@ print("CE_JSON:" + json.dumps(out))
             "checks": checks,
         }
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
 
 
 def tool_escort_l7_probe(
@@ -603,17 +608,33 @@ def tool_escort_apply_and_verify(
     commit_to_host: bool = False,
 ) -> Dict[str, Any]:
     """Apply a proposed code fix inside NVIDIA OpenShell first, verify tests pass, and optionally write back to host."""
-    repo = Path(repo_path).expanduser().resolve()
-    raw_target = repo / rel_file
-    if raw_target.is_symlink():
-        return {"error": f"refusing to patch symlink: {rel_file}"}
-    target = raw_target.resolve()
-    if not target.is_file() or repo not in target.parents:
-        return {"error": f"invalid target file: {rel_file}"}
-    orig = target.read_text()
+    if not isinstance(repo_path, str) or not repo_path.strip():
+        return {"error": "repo_path must be a non-empty string"}
+    if not isinstance(rel_file, str) or not rel_file.strip():
+        return {"error": "rel_file must be a non-empty string"}
+    if not isinstance(old_text, str) or not old_text:
+        return {"error": "old_text must be a non-empty string"}
+    if not isinstance(new_text, str):
+        return {"error": "new_text must be a string"}
+
+    try:
+        repo = Path(repo_path).expanduser().resolve()
+        raw_target = repo / rel_file
+        if raw_target.is_symlink():
+            return {"error": f"refusing to patch symlink: {rel_file}"}
+        target = raw_target.resolve()
+        if not target.is_file() or repo not in target.parents:
+            return {"error": f"invalid target file: {rel_file}"}
+        with target.open("r", encoding="utf-8", newline="") as fh:
+            orig = fh.read()
+    except UnicodeDecodeError as e:
+        return {"error": f"target file is not valid UTF-8 text: {e}"}
+    except OSError as e:
+        return {"error": f"unable to read target file: {e}"}
     if old_text not in orig:
         return {"error": "old_text not found in target file"}
 
+    patched = orig.replace(old_text, new_text, 1)
     with tempfile.TemporaryDirectory() as td:
         staged = Path(td) / "repo"
         shutil.copytree(
@@ -623,12 +644,14 @@ def tool_escort_apply_and_verify(
             ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "node_modules"),
         )
         staged_target = staged / rel_file
-        staged_target.write_text(orig.replace(old_text, new_text, 1))
+        with staged_target.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(patched)
         audit = tool_escort_audit_repo(str(staged), test_cmd=test_cmd)
 
     written = False
     if audit.get("tests_passed") and commit_to_host and not raw_target.is_symlink():
-        target.write_text(orig.replace(old_text, new_text, 1))
+        with target.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(patched)
         written = True
         if isinstance(audit.get("security_receipt"), dict):
             audit["security_receipt"]["host_impact"] = f"updated {rel_file} after passing OpenShell verification"
@@ -774,7 +797,10 @@ def serve_mcp_stdio() -> None:
         elif method == "tools/list":
             resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
         elif method == "tools/call":
-            result = _dispatch_tool(params.get("name", ""), params.get("arguments") or {})
+            try:
+                result = _dispatch_tool(params.get("name", ""), params.get("arguments") or {})
+            except Exception as exc:
+                result = {"error": f"tool execution error: {exc}"}
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,
