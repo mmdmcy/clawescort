@@ -23,6 +23,19 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_audit_repo",
+        "description": "Audit and run tests on any local repository inside an ephemeral NVIDIA OpenShell sandbox (Landlock + zero network egress).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_path": {"type": "string", "description": "Local path to repository to audit"},
+                "test_cmd": {"type": "string", "description": "Test command to execute inside OpenShell", "default": "python3 -m unittest -v"},
+            },
+            "required": ["repo_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_triage_homelab_cve",
         "description": "Audit the simulated homelab CVE alert (TLS 1.1 + unpinned :latest image) inside an ephemeral NVIDIA OpenShell sandbox.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -52,6 +65,7 @@ TOOLS = [
 
 ENDPOINT_MAP = {
     "escort_status": ("GET", "/api/status"),
+    "escort_audit_repo": ("POST", "/api/audit-repo"),
     "escort_triage_homelab_cve": ("POST", "/api/audit-cve"),
     "escort_verify_homelab_cve_fix": ("POST", "/api/fix-cve"),
     "escort_defend_supplychain_attack": ("POST", "/api/audit-supplychain"),

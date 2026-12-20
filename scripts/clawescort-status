@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# One-line read-only status for lmice integrations (components/clawescort.toml).
+# One-line read-only health check for ClawEscort + NVIDIA OpenShell.
 set -e
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 OPENSHELL="${OPENSHELL_BIN:-$(command -v openshell || echo /usr/bin/openshell)}"

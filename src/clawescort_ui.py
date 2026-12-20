@@ -176,7 +176,7 @@ HTML = r"""<!doctype html>
         <rect class="node-box" x="15" y="75" width="180" height="90" />
         <text x="105" y="108" text-anchor="middle" fill="#e6edf7" font-size="15" font-weight="700">🦞 OpenClaw</text>
         <text x="105" y="128" text-anchor="middle" fill="#8fa1bd" font-size="11">iPhone / Homelab Agent</text>
-        <text x="105" y="146" text-anchor="middle" fill="#38bdf8" font-size="10.5">lmassist (ProtectHome)</text>
+        <text x="105" y="146" text-anchor="middle" fill="#38bdf8" font-size="10.5">MCP stdio · zero host keys</text>
       </g>
 
       <!-- Node 2: NVIDIA OpenShell Policy Gateway -->
@@ -465,6 +465,10 @@ class Handler(BaseHTTPRequestHandler):
             "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload(slug)),
             "/api/probe": ("4-Vector Zero-Egress + Landlock Proof", lambda: m.tool_escort_security_probe()),
             "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe(slug)),
+            "/api/audit-repo": ("Audit Repository in OpenShell", lambda: m.tool_escort_audit_repo(
+                body_data.get("repo_path", str(m.REPO_ROOT / "demo" / "homelab-cve-alert")),
+                body_data.get("test_cmd", "python3 -m unittest -v"),
+            )),
             "/api/audit-cve": ("Act 1a — Homelab CVE Alert (CVE-2026-4412)", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-cve-alert")
             )),
