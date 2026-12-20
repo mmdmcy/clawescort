@@ -38,7 +38,8 @@ git clone https://github.com/mmdmcy/clawescort.git
 cd clawescort
 docker build -t clawescort-sandbox:latest .
 openshell profile lint -f policy/clawescort-provider-profile.yaml
-openshell policy lint policy/clawescort-strict.yaml policy/clawescort-dlp-regex.yaml
+openshell policy lint policy/clawescort-strict.yaml
+openshell policy lint policy/clawescort-dlp-regex.yaml
 python3 scripts/demo_ascii.py
 ```
 

@@ -265,9 +265,13 @@ function updateStats(s) {
   document.getElementById('s-pol').textContent = s.policy_rev;
   const sr = document.getElementById('shield-rect');
   const sm = document.getElementById('shield-mode');
-  if ((s.policy_rev || '').includes('v2')) {
+  if ((s.policy_rev || '').includes('v3')) {
+    sr.setAttribute('class', 'node-box node-shield-strict');
+    sm.textContent = 'POLICY: v3 AUTO-REVOKED (0 EGRESS)';
+    sm.setAttribute('fill', '#ef4444');
+  } else if ((s.policy_rev || '').includes('v2')) {
     sr.setAttribute('class', 'node-box node-shield-v2');
-    sm.textContent = 'POLICY: v2 L7 GITHUB RO';
+    sm.textContent = 'POLICY: v2 JIT READ-ONLY';
     sm.setAttribute('fill', '#22c55e');
   } else {
     sr.setAttribute('class', 'node-box node-shield-strict');

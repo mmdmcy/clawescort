@@ -71,11 +71,18 @@ def run_step(title: str, fn):
     return result["val"]
 
 
-def print_checks(res: dict) -> None:
-    print(f"  Sandbox: {C}{res.get('sandbox', '')}{Z} ({res.get('elapsed_s', 0)}s)  |  Score: {G if res.get('all_passed') else R}{res.get('score', '')}{Z}")
+def print_checks(res: dict) -> bool:
+    ok_all = bool(res.get("all_passed"))
+    print(f"  Sandbox: {C}{res.get('sandbox', '')}{Z} ({res.get('elapsed_s', 0)}s)  |  Score: {G if ok_all else R}{res.get('score', '')}{Z}")
     for c in res.get("checks", []):
-        badge = f"{G}✓ ALLOW{Z}" if c["actual"] == "ALLOW" else f"{R}✖ BLOCK{Z}"
+        if not c.get("passed"):
+            badge = f"{R}✗ FAIL {Z}"
+        elif c["actual"] == "ALLOW":
+            badge = f"{G}✓ ALLOW{Z}"
+        else:
+            badge = f"{R}✖ BLOCK{Z}"
         print(f"    {badge}  {c['vector']:36s}  {M}({c['detail']}){Z}")
+    return ok_all
 
 
 def main() -> int:
@@ -92,13 +99,13 @@ def main() -> int:
     print(f"  Gateway: {ok}  |  Strict Policy Lint: {G if st.get('strict_policy_valid') else R}{'VALID' if st.get('strict_policy_valid') else 'INVALID'}{Z}")
 
     sec = run_step("1. Providers v2: Secretless Credential Injection (5/5)", m.tool_escort_secretless_proof)
-    print_checks(sec)
+    ok1 = print_checks(sec)
 
     dlp = run_step("2. openshell/regex: Live In-Flight DLP Redaction + OCSF", m.tool_escort_dlp_redaction_proof)
-    print_checks(dlp)
+    ok2 = print_checks(dlp)
 
     hr = run_step("3. Zero-Restart Policy v1 -> v2 -> v3 Auto-Revoke (7/7)", m.tool_escort_autonomous_hotreload)
-    print_checks(hr)
+    ok3 = print_checks(hr)
 
     sc = run_step("4. Hostile Repo Blocked by Landlock & Zero-Egress", lambda: m.tool_escort_audit_repo(str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")))
     out_sc = sc.get("test_output", "")
@@ -109,10 +116,14 @@ def main() -> int:
         print(f"    {R}✖ BLOCKED{Z}  {ln}")
 
     total_s = round(time.monotonic() - t_all, 1)
-    print(f"\n{G}======================================================================{Z}")
-    print(f"{G}  ✓ DONE in {total_s}s — 0 Sandboxes Left, 0 Providers Left, 0 Host Impact{Z}")
-    print(f"{G}======================================================================{Z}\n")
-    return 0
+    all_ok = ok1 and ok2 and ok3 and blocked_ok
+    print(f"\n{G if all_ok else R}======================================================================{Z}")
+    if all_ok:
+        print(f"{G}  ✓ DONE in {total_s}s — All 5 Layers Passed · 0 Sandboxes · 0 Providers{Z}")
+    else:
+        print(f"{R}  ✗ FAILED in {total_s}s — One or more checks did not pass{Z}")
+    print(f"{G if all_ok else R}======================================================================{Z}\n")
+    return 0 if all_ok else 1
 
 
 if __name__ == "__main__":

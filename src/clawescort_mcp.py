@@ -367,6 +367,8 @@ print("CE_JSON:" + json.dumps(checks))
     finally:
         _run([OPENSHELL_BIN, "sandbox", "delete", sb_name], timeout=15)
         _run([OPENSHELL_BIN, "provider", "delete", prov_name], timeout=15)
+        if rc_imp == 0:
+            _run([OPENSHELL_BIN, "profile", "delete", "clawescort-httpbin"], timeout=15)
 
 
 def tool_escort_dlp_redaction_proof() -> Dict[str, Any]:
@@ -428,7 +430,12 @@ print("CE_JSON:" + json.dumps({{
             if ln.startswith("CE_JSON:"):
                 parsed = json.loads(ln.split("CE_JSON:", 1)[1])
                 break
-        ocsf = _collect_ocsf_lines(sb_name)
+        ocsf: List[str] = []
+        for _ in range(6):
+            ocsf = _collect_ocsf_lines(sb_name)
+            if any("FINDING:CREATE" in ln or "regex" in ln for ln in ocsf):
+                break
+            time.sleep(0.4)
         redacted = bool(parsed.get("redacted_in_flight"))
         finding_seen = any("FINDING:CREATE" in ln or "regex" in ln for ln in ocsf)
         checks = [
