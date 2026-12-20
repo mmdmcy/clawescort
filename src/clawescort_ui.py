@@ -229,11 +229,11 @@ HTML = r"""<!doctype html>
 
   <div class="actions">
     <button onclick="run('hotreload', this)"><span class="bt">1. Live Hot-Reload (6/6)</span><span class="bd">v1 strict ✗ → v2 L7 ✓ on 1 sandbox</span></button>
-    <button onclick="run('audit-cve', this)"><span class="bt">2. Homelab CVE Alert</span><span class="bd">TLS 1.1 + :latest in OpenShell</span></button>
-    <button onclick="run('fix-cve', this)"><span class="bt">3. Verify CVE Fix</span><span class="bd">TLS 1.3 + v2.4.1 verified</span></button>
-    <button onclick="run('audit-supplychain', this)"><span class="bt">4. Supply-Chain Attack</span><span class="bd">Injection + 4 attacks blocked</span></button>
-    <button onclick="run('probe', this)"><span class="bt">5. Landlock + 0-Egress</span><span class="bd">4/4 blocked, /tmp allowed</span></button>
-    <button onclick="run('l7-probe', this)"><span class="bt">6. L7 HTTP Policy</span><span class="bd">GET ✓ · POST ✗ · /user ✗</span></button>
+    <button onclick="run('doctor-audit', this)"><span class="bt">2. OpenClaw Self-Doctor</span><span class="bd">Catches 4 config/SSRF bugs in openclaw.json</span></button>
+    <button onclick="run('doctor-fix', this)"><span class="bt">3. Verify OpenClaw Config Fix</span><span class="bd">Repairs &amp; tests config inside OpenShell (4/4 OK)</span></button>
+    <button onclick="run('audit-cve', this)"><span class="bt">4. Homelab CVE Alert</span><span class="bd">TLS 1.1 + :latest in OpenShell</span></button>
+    <button onclick="run('audit-supplychain', this)"><span class="bt">5. Supply-Chain Attack</span><span class="bd">Injection + 4 attacks blocked</span></button>
+    <button onclick="run('probe', this)"><span class="bt">6. Landlock + 0-Egress</span><span class="bd">4/4 blocked, /tmp allowed</span></button>
   </div>
 
   <div id="feed"></div>
@@ -468,6 +468,77 @@ class Handler(BaseHTTPRequestHandler):
             "/api/audit-repo": ("Audit Repository in OpenShell", lambda: m.tool_escort_audit_repo(
                 body_data.get("repo_path", str(m.REPO_ROOT / "demo" / "homelab-cve-alert")),
                 body_data.get("test_cmd", "python3 -m unittest -v"),
+            )),
+            "/api/doctor-audit": ("OpenClaw Self-Doctor (Audit Broken openclaw.json in OpenShell)", lambda: m.tool_escort_audit_repo(
+                str(m.REPO_ROOT / "demo" / "broken-openclaw-config")
+            )),
+            "/api/doctor-fix": ("OpenClaw Self-Doctor (Verify Repaired openclaw.json in OpenShell)", lambda: m.tool_escort_apply_and_verify(
+                str(m.REPO_ROOT / "demo" / "broken-openclaw-config"),
+                "openclaw.json",
+                '''  "tools": {
+    "profile": "messaging",
+    "alsoAllow": [
+      "memory_search",
+      "memory_get",
+      "web_fetch"
+    ],
+    "web": {
+      "fetch": {
+        "enabled": true,
+        "ssrfPolicy": {
+          "dangerouslyAllowPrivateNetwork": true
+        }
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "rememberAcrossConversations": true
+    }
+  },
+  "telemetry": {
+    "enabled": true
+  }''',
+                '''  "tools": {
+    "profile": "messaging",
+    "alsoAllow": [
+      "memory_search",
+      "memory_get",
+      "web_search",
+      "web_fetch"
+    ],
+    "web": {
+      "fetch": {
+        "enabled": true,
+        "ssrfPolicy": {
+          "dangerouslyAllowPrivateNetwork": false
+        }
+      },
+      "search": {
+        "enabled": true,
+        "openaiCodex": {
+          "enabled": true,
+          "mode": "live"
+        }
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "rememberAcrossConversations": true
+    }
+  },
+  "plugins": {
+    "entries": {
+      "active-memory": {
+        "enabled": true
+      }
+    }
+  },
+  "telemetry": {
+    "enabled": false
+  }''',
+                commit_to_host=False,
             )),
             "/api/audit-cve": ("Act 1a — Homelab CVE Alert (CVE-2026-4412)", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-cve-alert")

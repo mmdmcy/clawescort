@@ -36,6 +36,16 @@ TOOLS = [
         },
     },
     {
+        "name": "escort_self_doctor_audit",
+        "description": "Audit an openclaw.json configuration inside an ephemeral NVIDIA OpenShell sandbox (catches missing web_search, active-memory mismatch, SSRF private-network exposure, and telemetry).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_self_doctor_verify_fix",
+        "description": "Test a repaired hardened openclaw.json inside an ephemeral NVIDIA OpenShell sandbox (4/4 checks pass) before touching the live gateway config.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "escort_triage_homelab_cve",
         "description": "Audit the simulated homelab CVE alert (TLS 1.1 + unpinned :latest image) inside an ephemeral NVIDIA OpenShell sandbox.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -66,6 +76,8 @@ TOOLS = [
 ENDPOINT_MAP = {
     "escort_status": ("GET", "/api/status"),
     "escort_audit_repo": ("POST", "/api/audit-repo"),
+    "escort_self_doctor_audit": ("POST", "/api/doctor-audit"),
+    "escort_self_doctor_verify_fix": ("POST", "/api/doctor-fix"),
     "escort_triage_homelab_cve": ("POST", "/api/audit-cve"),
     "escort_verify_homelab_cve_fix": ("POST", "/api/fix-cve"),
     "escort_defend_supplychain_attack": ("POST", "/api/audit-supplychain"),

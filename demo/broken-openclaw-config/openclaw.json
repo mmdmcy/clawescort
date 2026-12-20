@@ -1,0 +1,43 @@
+{
+  "agents": {
+    "defaults": {
+      "model": {
+        "primary": "openai/gpt-6-luna"
+      }
+    }
+  },
+  "gateway": {
+    "mode": "local",
+    "bind": "loopback",
+    "port": 18789,
+    "auth": {
+      "mode": "token",
+      "token": "<REDACTED>",
+      "allowTailscale": false
+    }
+  },
+  "tools": {
+    "profile": "messaging",
+    "alsoAllow": [
+      "memory_search",
+      "memory_get",
+      "web_fetch"
+    ],
+    "web": {
+      "fetch": {
+        "enabled": true,
+        "ssrfPolicy": {
+          "dangerouslyAllowPrivateNetwork": true
+        }
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "rememberAcrossConversations": true
+    }
+  },
+  "telemetry": {
+    "enabled": true
+  }
+}
