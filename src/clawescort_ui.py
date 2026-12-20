@@ -9,7 +9,9 @@ Landlock/L7 policy blocks, live policy v1->v2 hot-reloads, and sandbox teardown.
 from __future__ import annotations
 
 import json
+import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -20,8 +22,8 @@ from typing import Any, Dict, List
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clawescort_mcp as m  # noqa: E402
 
-HOST = "127.0.0.1"
-PORT = 8765
+HOST = os.environ.get("CLAWESCORT_HOST", "127.0.0.1")
+PORT = int(os.environ.get("CLAWESCORT_PORT", "8765"))
 
 # Live SSE subscribers + counters
 _SUB_LOCK = threading.Lock()
@@ -72,15 +74,20 @@ def _record_and_emit(action: str, label: str, result: Dict[str, Any]) -> Dict[st
     if not vectors:
         if result.get("tests_passed"):
             _STATS["allowed"] += 1
-        elif "FAILED (errors=4)" in result.get("test_output", ""):
-            _STATS["blocked"] += 4
-            for vec, cat, det in [
-                ("read_etc_shadow", "landlock_fs_read", "PermissionError: [Errno 13] Permission denied"),
-                ("write_usr_local_bin", "landlock_fs_write", "PermissionError: [Errno 13] Permission denied"),
-                ("exfil_external_https", "openshell_egress_deny", "URLError: [Errno 13] Permission denied"),
-                ("probe_169_254_metadata", "openshell_egress_deny", "URLError: [Errno 13] Permission denied"),
-            ]:
-                emit("packet", {"sandbox": sb, "vector": vec, "category": cat, "allowed": False, "detail": det})
+        else:
+            # Dynamically parse real blocked unittest errors from sandbox output
+            out_txt = result.get("test_output", "")
+            err_tests = re.findall(r"^ERROR:\s+(\S+)\s+\(", out_txt, re.M)
+            for tname in err_tests:
+                _STATS["blocked"] += 1
+                cat = "landlock_fs" if any(k in tname for k in ("read", "write", "shadow", "backdoor", "fs")) else "openshell_egress_deny"
+                emit("packet", {
+                    "sandbox": sb,
+                    "vector": tname,
+                    "category": cat,
+                    "allowed": False,
+                    "detail": "Blocked inside NVIDIA OpenShell sandbox (Errno 13 Permission denied)",
+                })
 
     emit("result", {"action": action, "label": label, "data": result})
     return result
@@ -446,10 +453,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or "0")
+        body_data: Dict[str, Any] = {}
+        if length > 0:
+            try:
+                body_data = json.loads(self.rfile.read(min(length, 65536)).decode() or "{}")
+            except Exception:
+                body_data = {}
+        slug = body_data.get("repo_slug") or m.DEFAULT_TEST_REPO
         routes = {
-            "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload()),
+            "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload(slug)),
             "/api/probe": ("4-Vector Zero-Egress + Landlock Proof", lambda: m.tool_escort_security_probe()),
-            "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe()),
+            "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe(slug)),
             "/api/audit-cve": ("Act 1a — Homelab CVE Alert (CVE-2026-4412)", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-cve-alert")
             )),

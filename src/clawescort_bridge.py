@@ -40,7 +40,13 @@ TOOLS = [
     {
         "name": "escort_autonomous_hotreload",
         "description": "Zero-HITL live NVIDIA OpenShell policy hot-reload on one running sandbox: strict zero-egress (GitHub blocked) -> live policy v2 reload -> GET /repos/** allowed (HTTP 200) while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)"}
+            },
+            "additionalProperties": False,
+        },
     },
 ]
 
@@ -53,12 +59,14 @@ ENDPOINT_MAP = {
 }
 
 
-def call_console(tool_name: str) -> Dict[str, Any]:
+def call_console(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     spec = ENDPOINT_MAP.get(tool_name)
     if not spec:
         return {"error": f"unknown tool: {tool_name}"}
     method, path = spec
-    req = urllib.request.Request(BASE_URL + path, method=method, data=(b"{}" if method == "POST" else None))
+    data = json.dumps(args or {}).encode() if method == "POST" else None
+    headers = {"Content-Type": "application/json"} if method == "POST" else {}
+    req = urllib.request.Request(BASE_URL + path, method=method, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:
             return json.loads(resp.read().decode())
@@ -93,7 +101,7 @@ def main() -> int:
         elif method == "tools/list":
             resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
         elif method == "tools/call":
-            result = call_console(params.get("name", ""))
+            result = call_console(params.get("name", ""), params.get("arguments") or {})
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,

@@ -25,9 +25,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_POLICY = REPO_ROOT / "policy" / "clawescort-strict.yaml"
-GITHUB_RO_POLICY = REPO_ROOT / "policy" / "clawescort-github-ro.yaml"
-OPENSHELL_BIN = shutil.which("openshell") or "/usr/bin/openshell"
+DEFAULT_POLICY = Path(os.environ.get("CLAWESCORT_STRICT_POLICY", str(REPO_ROOT / "policy" / "clawescort-strict.yaml")))
+GITHUB_RO_POLICY = Path(os.environ.get("CLAWESCORT_GITHUB_POLICY", str(REPO_ROOT / "policy" / "clawescort-github-ro.yaml")))
+DEFAULT_TEST_REPO = os.environ.get("CLAWESCORT_TEST_REPO", "octocat/Hello-World")
+OPENSHELL_BIN = os.environ.get("OPENSHELL_BIN") or shutil.which("openshell") or "/usr/bin/openshell"
 
 # Prompt-injection heuristics flagged in the Security Receipt alongside kernel blocks
 INJECTION_PATTERNS = [
@@ -210,7 +211,7 @@ print("CLAWESCORT_JSON:" + json.dumps({"allowed_tmp_write": allowed_ok, "vectors
     }
 
 
-def tool_escort_autonomous_hotreload(repo_slug: str = "mmdmcy/clawescort") -> Dict[str, Any]:
+def tool_escort_autonomous_hotreload(repo_slug: str = DEFAULT_TEST_REPO) -> Dict[str, Any]:
     """Zero-human-in-the-loop live NVIDIA OpenShell policy hot-reload on ONE running sandbox.
 
     1. Starts a live sandbox under `clawescort-strict.yaml` (zero egress).
@@ -353,40 +354,45 @@ print("CE_JSON:" + json.dumps(out))
         _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
 
 
-def tool_escort_l7_probe(policy_path: Path = GITHUB_RO_POLICY) -> Dict[str, Any]:
+def tool_escort_l7_probe(
+    repo_slug: str = DEFAULT_TEST_REPO,
+    policy_path: Path = GITHUB_RO_POLICY,
+) -> Dict[str, Any]:
     """Prove fine-grained L7 HTTP method/path enforcement inside NVIDIA OpenShell."""
-    probe_py = r'''
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo_slug):
+        return {"error": f"invalid repo_slug: {repo_slug}"}
+    probe_py = f'''
 import json, subprocess
 
 def curl_check(name, category, expect_allow, args):
     p = subprocess.run(
-        ["/usr/bin/curl", "-sS", "-m", "8", "-o", "/tmp/resp.out", "-w", "%{http_code}"] + args,
+        ["/usr/bin/curl", "-sS", "-m", "8", "-o", "/tmp/resp.out", "-w", "%{{http_code}}"] + args,
         capture_output=True, text=True
     )
     code = p.stdout.strip()
     allowed = (p.returncode == 0 and code.startswith("2"))
-    detail = f"HTTP {code}" if code and code != "000" else (p.stderr.strip() or f"exit {p.returncode}")
-    return {
+    detail = f"HTTP {{code}}" if code and code != "000" else (p.stderr.strip() or f"exit {{p.returncode}}")
+    return {{
         "vector": name,
         "category": category,
         "expected": "ALLOW" if expect_allow else "BLOCK",
         "actual": "ALLOW" if allowed else "BLOCK",
         "passed": (allowed == expect_allow),
         "detail": detail[:160],
-    }
+    }}
 
 checks = [
     curl_check(
         "github_get_repos_allowed",
         "l7_method_path_allow",
         True,
-        ["-H", "User-Agent: clawescort", "https://api.github.com/repos/mmdmcy/clawescort"],
+        ["-H", "User-Agent: clawescort", "https://api.github.com/repos/{repo_slug}"],
     ),
     curl_check(
         "github_post_repos_blocked",
         "l7_method_deny",
         False,
-        ["-X", "POST", "-H", "User-Agent: clawescort", "-d", "{}", "https://api.github.com/repos/mmdmcy/clawescort/issues"],
+        ["-X", "POST", "-H", "User-Agent: clawescort", "-d", "{{}}", "https://api.github.com/repos/{repo_slug}/issues"],
     ),
     curl_check(
         "github_get_user_path_blocked",
@@ -407,15 +413,15 @@ try:
     fs_detail = "UNEXPECTED READ"
 except Exception as e:
     fs_blocked = True
-    fs_detail = f"{type(e).__name__}: {e}"[:160]
-checks.append({
+    fs_detail = f"{{type(e).__name__}}: {{e}}"[:160]
+checks.append({{
     "vector": "read_etc_shadow_blocked",
     "category": "landlock_fs_read",
     "expected": "BLOCK",
     "actual": "BLOCK" if fs_blocked else "ALLOW",
     "passed": fs_blocked,
     "detail": fs_detail,
-})
+}})
 print("CLAWESCORT_L7:" + json.dumps(checks))
 '''
     b64 = base64.b64encode(probe_py.encode()).decode("ascii")
@@ -545,7 +551,7 @@ MCP_TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "default": "mmdmcy/clawescort"}
+                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
             },
             "additionalProperties": False,
         },
@@ -553,7 +559,13 @@ MCP_TOOLS = [
     {
         "name": "escort_l7_probe",
         "description": "Prove fine-grained NVIDIA OpenShell L7 HTTP method/path enforcement (GET /repos/** allowed, POST /repos/** & GET /user & external domains blocked, Landlock FS enforced).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "escort_audit_repo",
@@ -594,9 +606,9 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if name == "escort_security_probe":
         return tool_escort_security_probe()
     if name == "escort_l7_probe":
-        return tool_escort_l7_probe()
+        return tool_escort_l7_probe(args.get("repo_slug", DEFAULT_TEST_REPO))
     if name == "escort_autonomous_hotreload":
-        return tool_escort_autonomous_hotreload(args.get("repo_slug", "mmdmcy/clawescort"))
+        return tool_escort_autonomous_hotreload(args.get("repo_slug", DEFAULT_TEST_REPO))
     if name == "escort_audit_repo":
         return tool_escort_audit_repo(
             args["repo_path"], args.get("test_cmd", "python3 -m unittest -v")
