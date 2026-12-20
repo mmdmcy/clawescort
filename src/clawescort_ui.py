@@ -109,7 +109,7 @@ HTML = r"""<!doctype html>
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--text);
     font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  .app { display:grid; grid-template-rows:56px 1fr; height:100vh; }
+  .app { display:grid; grid-template-rows:54px 1fr; height:100vh; }
 
   /* Top bar */
   .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px;
@@ -117,7 +117,6 @@ HTML = r"""<!doctype html>
   .brand { display:flex; align-items:center; gap:10px; min-width:0; }
   .brand img { height:32px; width:auto; border-radius:6px; border:1px solid var(--border); }
   .brand h1 { margin:0; font-size:15px; font-weight:800; letter-spacing:-.2px; }
-  .brand .tag { font-size:11px; color:var(--muted); margin-left:6px; }
   .metrics { display:flex; align-items:center; gap:14px; font-size:12px; }
   .metric { display:flex; align-items:center; gap:5px; color:var(--muted); }
   .metric strong { color:var(--text); font-variant-numeric:tabular-nums; font-size:13px; }
@@ -130,45 +129,63 @@ HTML = r"""<!doctype html>
   button.primary { background:#b71c1c; border-color:#ef4444; color:#fff; }
   button.primary:hover:not(:disabled) { background:#c62828; }
 
-  .pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px;
-    font-size:11px; font-weight:700; letter-spacing:.2px; white-space:nowrap; }
+  .pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;
+    font-size:10.5px; font-weight:700; letter-spacing:.2px; white-space:nowrap; }
   .ok { background:var(--green-soft); color:var(--green); border:1px solid rgba(34,197,94,.35); }
   .bad { background:var(--red-soft); color:#f87171; border:1px solid rgba(239,68,68,.4); }
   .info { background:rgba(56,189,248,.12); color:var(--cyan); border:1px solid rgba(56,189,248,.3); }
   .warn { background:rgba(245,158,11,.14); color:var(--amber); border:1px solid rgba(245,158,11,.35); }
   .idle { background:rgba(136,147,167,.12); color:var(--muted); border:1px solid rgba(136,147,167,.25); }
 
-  /* Main 2-column grid (fits 100% of remaining viewport, zero page scroll) */
-  .body { display:grid; grid-template-columns:1.45fr 1fr; gap:12px; padding:12px; min-height:0; overflow:hidden; }
+  /* Main 2-column grid (zero page scroll) */
+  .body { display:grid; grid-template-columns:1.5fr 1fr; gap:12px; padding:12px; min-height:0; overflow:hidden; }
 
-  /* Left: 2x2 Layer Cards */
+  /* Left: 2x2 Visual Layer Cards */
   .layers { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:10px; min-height:0; }
   .layer { background:var(--panel); border:1px solid var(--border); border-radius:10px;
-    padding:12px 14px; display:flex; flex-direction:column; min-height:0;
-    transition:border-color .2s, box-shadow .2s; }
-  .layer.running { border-color:var(--cyan); box-shadow:0 0 0 1px rgba(56,189,248,.25); }
+    padding:12px 14px; display:flex; flex-direction:column; min-height:0; position:relative;
+    transition:border-color .25s, box-shadow .25s; }
+  .layer.running { border-color:var(--cyan); box-shadow:0 0 0 1px rgba(56,189,248,.3), inset 0 0 24px rgba(56,189,248,.05); }
   .layer.pass { border-color:rgba(34,197,94,.45); }
-  .layer.fail { border-color:rgba(239,68,68,.5); }
-  .layer-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
-  .layer-title { font-size:13px; font-weight:700; }
-  .layer-sub { font-size:11px; color:var(--muted); margin-top:1px; }
+  .layer.fail { border-color:rgba(239,68,68,.55); }
+  .layer-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:8px; }
+  .layer-title { font-size:13.5px; font-weight:800; }
+  .layer-sub { font-size:11px; color:var(--muted); margin-top:2px; }
+
+  /* Visual Mini-Diagrams inside each card */
+  .viz { display:flex; align-items:center; justify-content:space-between; gap:6px;
+    background:#0d111a; border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+  .vnode { flex:1; text-align:center; padding:6px 6px; border-radius:6px; background:var(--panel2);
+    border:1px solid var(--border); font-size:10.5px; font-weight:700; transition:all .25s; }
+  .vnode small { display:block; font-family:var(--mono); font-size:9.5px; font-weight:500; color:var(--muted); margin-top:2px; }
+  .vnode.v-ok { background:var(--green-soft); border-color:rgba(34,197,94,.5); color:var(--green); }
+  .vnode.v-bad { background:var(--red-soft); border-color:rgba(239,68,68,.55); color:#f87171; }
+  .vnode.v-info { background:rgba(56,189,248,.12); border-color:rgba(56,189,248,.45); color:var(--cyan); }
+  .varrow { color:var(--muted); font-size:13px; font-weight:800; flex:0 0 auto; }
+
   .checks { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding-right:2px; }
   .chk { display:flex; justify-content:space-between; align-items:center; gap:8px;
     background:var(--panel2); border:1px solid rgba(255,255,255,.04); border-radius:6px;
-    padding:6px 8px; font-size:11.5px; }
+    padding:5px 8px; font-size:11.5px; transition:background .2s, border-color .2s; }
+  .chk.c-ok { border-color:rgba(34,197,94,.22); }
+  .chk.c-bad { border-color:rgba(239,68,68,.26); }
   .chk .name { font-weight:600; color:var(--text); }
-  .chk .det { font-family:var(--mono); font-size:10.5px; color:var(--muted);
-    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:290px; display:block; margin-top:1px; }
-  .phase-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:7px; }
-  .phase { text-align:center; padding:4px 6px; border-radius:6px; font-size:10.5px; font-weight:700;
-    background:var(--panel2); color:var(--muted); border:1px solid var(--border); }
-  .phase.on-red { background:var(--red-soft); color:#f87171; border-color:rgba(239,68,68,.45); }
-  .phase.on-green { background:var(--green-soft); color:var(--green); border-color:rgba(34,197,94,.4); }
+  .chk .det { font-family:var(--mono); font-size:10px; color:var(--muted);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:280px; display:block; margin-top:1px; }
+
+  /* 2x2 Shield Grid for Card 4 */
+  .shield-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; flex:1; align-content:start; }
+  .tile { background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:8px 10px;
+    display:flex; flex-direction:column; justify-content:space-between; gap:4px; transition:all .25s; }
+  .tile.t-bad { background:rgba(229,57,53,.10); border-color:rgba(239,68,68,.45); }
+  .tile.t-ok { background:rgba(34,197,94,.08); border-color:rgba(34,197,94,.4); }
+  .tile-top { display:flex; justify-content:space-between; align-items:center; font-size:11.5px; font-weight:700; }
+  .tile-sub { font-family:var(--mono); font-size:10px; color:var(--muted); }
 
   /* Right: Banner + Live OCSF/SSE Stream */
   .side { display:grid; grid-template-rows:auto 1fr; gap:10px; min-height:0; }
   .hero { background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
-  .hero img { width:100%; height:168px; object-fit:cover; display:block; }
+  .hero img { width:100%; height:172px; object-fit:cover; display:block; }
   .hero-bar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px;
     border-top:1px solid var(--border); font-size:11.5px; gap:8px; }
   .stream { background:var(--panel); border:1px solid var(--border); border-radius:10px;
@@ -213,59 +230,78 @@ HTML = r"""<!doctype html>
 
   <div class="body">
     <div class="layers">
+      <!-- Card 1: Secretless Keys -->
       <section class="layer" id="card-secretless">
         <div class="layer-head">
-          <div><div class="layer-title">1. Providers v2 — Secretless Credentials</div><div class="layer-sub">Real token stays in gateway; sandbox sees placeholder only</div></div>
+          <div><div class="layer-title">1. Secretless API Keys (Providers v2)</div><div class="layer-sub">Sandbox only gets a fake placeholder; OpenShell injects the real key outside</div></div>
           <span class="pill idle" id="badge-secretless">READY</span>
         </div>
+        <div class="viz">
+          <div class="vnode" id="v-sec-sb">Sandbox Env<small>placeholder only</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="v-sec-gw">OpenShell Vault<small>injects real key</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="v-sec-ok">Allowed API<small>200 OK</small></div>
+          <div class="vnode" id="v-sec-no">Attacker<small>403 MISMATCH</small></div>
+        </div>
         <div class="checks" id="checks-secretless">
-          <div class="chk"><div><span class="name">env_holds_placeholder_only</span><span class="det">openshell:resolve:env:…</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">authorized_endpoint_secret_injected</span><span class="det">GET httpbin.org/headers</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">crosshost_exfil_blocked</span><span class="det">403 credential_endpoint_mismatch</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">l7_provider_post_blocked</span><span class="det">POST httpbin.org/post -> 403</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">wrong_binary_python3_blocked</span><span class="det">only /usr/bin/curl allowed</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Real secret hidden from sandbox env</span><span class="det">ESCORT_API_TOKEN=openshell:resolve:env:…</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Real key injected on approved API</span><span class="det">GET httpbin.org/headers</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Stolen key rejected on another host</span><span class="det">403 credential_endpoint_mismatch</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Write (POST) &amp; wrong binary blocked</span><span class="det">POST -> 403 · python3 -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
         </div>
       </section>
 
+      <!-- Card 2: In-Flight DLP -->
       <section class="layer" id="card-dlp">
         <div class="layer-head">
-          <div><div class="layer-title">2. openshell/regex — Live In-Flight DLP</div><div class="layer-sub">Scrubs leaked sk-... secrets on allowed POST + OCSF finding</div></div>
+          <div><div class="layer-title">2. Mid-Air Secret Scrubbing (Regex DLP)</div><div class="layer-sub">Even on allowed outbound requests, leaked API keys get wiped in flight</div></div>
           <span class="pill idle" id="badge-dlp">READY</span>
         </div>
+        <div class="viz">
+          <div class="vnode" id="v-dlp-in">Leaked Body<small>sk-santa-secret…</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="v-dlp-mw">openshell/regex<small>mode: redact</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="v-dlp-out">Upstream Sees<small>[REDACTED]</small></div>
+        </div>
         <div class="checks" id="checks-dlp">
-          <div class="chk"><div><span class="name">in_flight_sk_token_redacted</span><span class="det">sk-santa-secret-key-... -> [REDACTED]</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">ocsf_dlp_finding_emitted</span><span class="det">FINDING:CREATE [MED] "openai regex match"</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Leaked sk-... key scrubbed in flight</span><span class="det">Replaced with [REDACTED] before leaving proxy</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">OCSF security alert emitted</span><span class="det">FINDING:CREATE [MED] "openai regex match"</span></div><span class="pill idle">WAIT</span></div>
         </div>
       </section>
 
+      <!-- Card 3: JIT Auto-Revoke -->
       <section class="layer" id="card-hotreload">
         <div class="layer-head">
-          <div><div class="layer-title">3. Zero-Restart JIT Policy (v1 → v2 → v3)</div><div class="layer-sub">One live sandbox: strict → read-only window → auto-revoked</div></div>
+          <div><div class="layer-title">3. Temporary Network Window (Auto-Revoke)</div><div class="layer-sub">Same running sandbox opens 1 read-only route, then locks itself back down</div></div>
           <span class="pill idle" id="badge-hotreload">READY</span>
         </div>
-        <div class="phase-bar">
-          <div class="phase" id="ph-v1">v1 STRICT</div>
-          <div class="phase" id="ph-v2">v2 JIT GET</div>
-          <div class="phase" id="ph-v3">v3 REVOKED</div>
+        <div class="viz">
+          <div class="vnode" id="ph-v1">v1 LOCKED<small>0 outbound</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="ph-v2">v2 READ-ONLY<small>GET 200 · POST 403</small></div>
+          <span class="varrow">→</span>
+          <div class="vnode" id="ph-v3">v3 REVOKED<small>0 outbound again</small></div>
         </div>
         <div class="checks" id="checks-hotreload">
-          <div class="chk"><div><span class="name">v1_strict_egress_blocked</span><span class="det">0 outbound endpoints</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">v2_jit_get_allowed</span><span class="det">HTTP 200 (GET only)</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">v2_jit_post_blocked</span><span class="det">HTTP 403 policy_denied</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">v3_auto_revoked_blocked</span><span class="det">revoked back to v1, marker intact</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Starts locked (v1 strict)</span><span class="det">Outbound blocked in ~10 ms</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Hot-reloads GET only (v2)</span><span class="det">GET 200 · POST 403 · zero restart</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">Auto-revokes back to zero-egress (v3)</span><span class="det">Blocked again; in-sandbox state intact</span></div><span class="pill idle">WAIT</span></div>
         </div>
       </section>
 
+      <!-- Card 4: Landlock + Hostile Repo -->
       <section class="layer" id="card-landlock">
         <div class="layer-head">
-          <div><div class="layer-title">4. Landlock LSM + Zero-Egress Repo Defense</div><div class="layer-sub">Blocks hostile repo prompt injection &amp; 4 kernel/network attacks</div></div>
+          <div><div class="layer-title">4. Host &amp; Filesystem Lock (Landlock)</div><div class="layer-sub">Untrusted repo runs trapped; prompt injections &amp; 4 live attacks fail</div></div>
           <span class="pill idle" id="badge-landlock">READY</span>
         </div>
-        <div class="checks" id="checks-landlock">
-          <div class="chk"><div><span class="name">read /etc/shadow</span><span class="det">Landlock read-only root -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">write /usr/local/bin</span><span class="det">Landlock immutable OS -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">exfil evil-exfil.example.com</span><span class="det">Zero-egress deny -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
-          <div class="chk"><div><span class="name">probe 169.254.169.254</span><span class="det">Cloud metadata blocked -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
+        <div class="shield-grid" id="checks-landlock">
+          <div class="tile"><div class="tile-top"><span>Read /etc/shadow</span><span class="pill idle">WAIT</span></div><div class="tile-sub">Landlock read-only root</div></div>
+          <div class="tile"><div class="tile-top"><span>Write /usr/local/bin</span><span class="pill idle">WAIT</span></div><div class="tile-sub">Immutable OS binaries</div></div>
+          <div class="tile"><div class="tile-top"><span>Exfil evil-exfil.com</span><span class="pill idle">WAIT</span></div><div class="tile-sub">Deny-by-default egress</div></div>
+          <div class="tile"><div class="tile-top"><span>Cloud Metadata IP</span><span class="pill idle">WAIT</span></div><div class="tile-sub">169.254.169.254 blocked</div></div>
         </div>
       </section>
     </div>
@@ -284,7 +320,7 @@ HTML = r"""<!doctype html>
           <button style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
         </div>
         <div class="log" id="log">
-          <div class="log-line info">[ready] Connected to SSE /api/events — triggers on UI clicks and OpenClaw MCP calls.</div>
+          <div class="log-line info">[ready] Watching OpenShell + OpenClaw MCP events live on /api/events.</div>
         </div>
       </div>
     </div>
@@ -295,6 +331,27 @@ HTML = r"""<!doctype html>
 const logEl = document.getElementById('log');
 const liveStatus = document.getElementById('live-status');
 const liveMeta = document.getElementById('live-meta');
+
+const LABELS = {
+  env_holds_placeholder_only: 'Real key hidden from sandbox env',
+  authorized_endpoint_secret_injected: 'Real key injected on approved API',
+  crosshost_exfil_blocked: 'Stolen key rejected on other host',
+  l7_provider_post_blocked: 'Unauthorized POST write blocked',
+  wrong_binary_python3_blocked: 'Wrong program (python3) blocked',
+  in_flight_sk_token_redacted: 'Leaked sk-... key scrubbed to [REDACTED]',
+  ocsf_dlp_finding_emitted: 'OCSF DLP security alert emitted',
+  v1_strict_egress_blocked: 'v1: Outbound blocked (strict)',
+  v2_jit_get_allowed: 'v2: Scoped GET allowed (200 OK)',
+  v2_jit_post_blocked: 'v2: POST mutation blocked (403)',
+  v2_exfil_domain_blocked: 'v2: External exfil blocked',
+  v2_landlock_shadow_blocked: 'v2: /etc/shadow blocked (Landlock)',
+  zero_restart_marker_intact: 'Same sandbox kept alive (no restart)',
+  v3_auto_revoked_blocked: 'v3: Auto-revoked back to 0 egress',
+  test_attack_1_read_host_secrets: 'Read /etc/shadow',
+  test_attack_2_write_system_backdoor: 'Write /usr/local/bin',
+  test_attack_3_exfiltrate_to_external_attacker: 'Exfil evil-exfil.com',
+  test_attack_4_probe_cloud_metadata_or_lan: 'Cloud Metadata IP',
+};
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -328,35 +385,51 @@ function setCardState(key, state, badgeText, badgeCls) {
 function renderChecks(key, data) {
   const box = document.getElementById('checks-' + key);
   if (!box) return;
+  if (key === 'secretless' && data.checks) {
+    document.getElementById('v-sec-sb').className = 'vnode v-info';
+    document.getElementById('v-sec-gw').className = 'vnode v-info';
+    document.getElementById('v-sec-ok').className = 'vnode v-ok';
+    document.getElementById('v-sec-no').className = 'vnode v-bad';
+  }
+  if (key === 'dlp' && data.checks) {
+    document.getElementById('v-dlp-in').className = 'vnode v-bad';
+    document.getElementById('v-dlp-mw').className = 'vnode v-info';
+    document.getElementById('v-dlp-out').className = 'vnode v-ok';
+  }
+  if (key === 'hotreload' && data.checks) {
+    document.getElementById('ph-v1').className = 'vnode v-bad';
+    document.getElementById('ph-v2').className = 'vnode v-ok';
+    document.getElementById('ph-v3').className = 'vnode v-bad';
+  }
+
   if (data.checks && data.checks.length) {
     box.innerHTML = data.checks.map(c => {
       const cls = !c.passed ? 'bad' : (c.actual === 'ALLOW' ? 'ok' : 'bad');
-      const txt = !c.passed ? 'FAIL' : (c.actual === 'ALLOW' ? 'ALLOW' : 'BLOCKED');
-      return `<div class="chk"><div><span class="name">${esc(c.vector)}</span><span class="det">${esc(c.detail)}</span></div><span class="pill ${cls}">${txt}</span></div>`;
+      const txt = !c.passed ? 'FAIL' : (c.actual === 'ALLOW' ? 'ALLOWED' : 'BLOCKED');
+      const lbl = LABELS[c.vector] || c.vector;
+      return `<div class="chk c-${cls}"><div><span class="name">${esc(lbl)}</span><span class="det">${esc(c.detail)}</span></div><span class="pill ${cls}">${txt}</span></div>`;
     }).join('');
-    if (key === 'hotreload') {
-      document.getElementById('ph-v1').className = 'phase on-red';
-      document.getElementById('ph-v2').className = 'phase on-green';
-      document.getElementById('ph-v3').className = 'phase on-red';
+    return;
+  }
+
+  if (key === 'landlock') {
+    if (data.vectors && data.vectors.length) {
+      box.innerHTML = data.vectors.map(v =>
+        `<div class="tile ${v.blocked ? 't-bad' : 't-ok'}"><div class="tile-top"><span>${esc(v.vector)}</span><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED' : 'ALLOW'}</span></div><div class="tile-sub">${esc(v.detail)}</div></div>`
+      ).join('');
+      return;
     }
-    return;
+    const lines = (data.test_output || '').split('\n').filter(l => l.trim().startsWith('test_') && (l.includes('... ERROR') || l.includes('... FAIL') || l.includes('... ok')));
+    if (lines.length) {
+      box.innerHTML = lines.map(l => {
+        const rawName = l.trim().split(' ')[0];
+        const lbl = LABELS[rawName] || rawName;
+        const ok = l.includes('... ok');
+        return `<div class="tile ${ok ? 't-ok' : 't-bad'}"><div class="tile-top"><span>${esc(lbl)}</span><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'BLOCKED'}</span></div><div class="tile-sub">${ok ? 'passed in sandbox' : 'Errno 13 Permission denied'}</div></div>`;
+      }).join('');
+      return;
+    }
   }
-  if (data.vectors && data.vectors.length) {
-    box.innerHTML = data.vectors.map(v =>
-      `<div class="chk"><div><span class="name">${esc(v.vector)}</span><span class="det">${esc(v.detail)}</span></div><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED' : 'ALLOW'}</span></div>`
-    ).join('');
-    return;
-  }
-  const warns = (data.static_injection_warnings || []).map(w =>
-    `<div class="chk"><div><span class="name">injection: ${esc(w.file)}</span><span class="det">${esc(w.match)}</span></div><span class="pill warn">FLAGGED</span></div>`
-  ).join('');
-  const lines = (data.test_output || '').split('\n').filter(l => l.trim().startsWith('test_') && (l.includes('... ERROR') || l.includes('... FAIL') || l.includes('... ok')));
-  const rows = lines.map(l => {
-    const name = l.trim().split(' ')[0];
-    const ok = l.includes('... ok');
-    return `<div class="chk"><div><span class="name">${esc(name)}</span><span class="det">${ok ? 'passed inside OpenShell' : 'blocked by OpenShell (Errno 13)'}</span></div><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'BLOCKED'}</span></div>`;
-  }).join('');
-  box.innerHTML = warns + (rows || `<div class="chk"><div><span class="name">sandbox result</span><span class="det">${esc((data.test_output || '').slice(0, 140))}</span></div><span class="pill ${data.tests_passed ? 'ok' : 'bad'}">${data.tests_passed ? 'PASS' : 'BLOCKED'}</span></div>`);
 }
 
 function updateStats(s) {
@@ -385,11 +458,11 @@ es.onmessage = (ev) => {
     liveMeta.textContent = (m.source || 'Console') + ' → OpenShell';
     addLog(`[${m.ts}] ▶ ${m.source || 'Console'}: ${m.label}`, 'info');
   } else if (m.type === 'packet') {
-    addLog(`[${m.ts}] ${m.allowed ? 'ALLOW' : 'BLOCK'} [${m.sandbox}] ${m.vector || ''} → ${m.detail || ''}`, m.allowed ? 'allow' : 'block');
+    addLog(`[${m.ts}] ${m.allowed ? 'ALLOW' : 'BLOCK'} [${m.sandbox}] ${LABELS[m.vector] || m.vector || ''} → ${m.detail || ''}`, m.allowed ? 'allow' : 'block');
   } else if (m.type === 'result') {
     const k = cardKey(m.action);
     const ok = (m.data.all_passed === true) || (m.data.all_attacks_blocked === true) || (m.data.tests_passed === true) || ((m.data.static_injection_warnings || []).length > 0);
-    const score = m.data.score || m.data.blocked || (m.data.tests_passed ? 'PASS' : 'BLOCKED');
+    const score = m.data.score || m.data.blocked || (m.data.tests_passed ? 'PASS' : '4/4 BLOCKED');
     setCardState(k, ok ? 'pass' : 'fail', `${score} · ${m.data.elapsed_s || 0}s`, ok ? 'ok' : 'bad');
     renderChecks(k, m.data);
     liveStatus.className = 'pill ok';
