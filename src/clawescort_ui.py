@@ -143,9 +143,12 @@ HTML = r"""<!doctype html>
 </head>
 <body>
 <header>
-  <div>
-    <h1>🦞🛡️ ClawEscort — Live OpenClaw + NVIDIA OpenShell Security Console</h1>
-    <div class="sub">Real-time SSE telemetry from live OpenClaw MCP calls &amp; ephemeral NVIDIA OpenShell sandboxes (zero human-in-the-loop)</div>
+  <div style="display:flex;align-items:center;gap:14px;">
+    <img src="/logo.jpg" alt="ClawEscort" style="height:52px;border-radius:8px;border:1px solid var(--border);">
+    <div>
+      <h1>ClawEscort — Live OpenClaw + NVIDIA OpenShell Security Console</h1>
+      <div class="sub">Real-time SSE telemetry from live OpenClaw MCP calls &amp; ephemeral NVIDIA OpenShell sandboxes (zero human-in-the-loop)</div>
+    </div>
   </div>
   <div id="gw-status"><span class="pill info">Connecting…</span></div>
 </header>
@@ -421,6 +424,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/":
             self._send(200, HTML.encode(), "text/html; charset=utf-8")
+        elif self.path == "/logo.jpg":
+            lp = m.REPO_ROOT / "assets" / "clawescort-logo.jpg"
+            if lp.is_file():
+                self._send(200, lp.read_bytes(), "image/jpeg")
+            else:
+                self._send(404, b"not found", "text/plain")
         elif self.path == "/api/status":
             self._send(200, json.dumps(m.tool_escort_policy_status()).encode(), "application/json")
         elif self.path == "/api/events":

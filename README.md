@@ -1,41 +1,60 @@
-# ClawEscort 🦞🛡️
+<p align="center">
+  <img src="assets/clawescort-logo.jpg" alt="ClawEscort — Medic Lobsters Escorting a Mini-PC Server" width="760">
+</p>
 
-**Zero-trust personal assistant delegation for OpenClaw powered by NVIDIA OpenShell.**
+# ClawEscort 🦞🚑🛡️
 
-ClawEscort lets you message **OpenClaw** to audit untrusted repositories, run test suites, and verify code fixes on your behalf — without ever executing untrusted code on your host machine. Every delegated run executes inside an ephemeral (`--no-keep`) **NVIDIA OpenShell** sandbox enforced by **Linux Landlock** and **deny-by-default egress**, returning a structured **Security Receipt** alongside the engineering result.
+**Zero-trust sandbox escort for OpenClaw powered by NVIDIA OpenShell.**
 
-Built for the **OpenClaw Challenge: Round 2 (Clawmas Hackathon)** — targeting **Workshop Wonders** and **North Pole Security: Best Implementation of NVIDIA OpenShell**.
+Let **OpenClaw** audit repos, diagnose broken configs, and verify fixes **autonomously (zero human-in-the-loop)** — without ever giving an AI keys to your host machine. Every run executes inside a throwaway (`--no-keep`) **NVIDIA OpenShell** sandbox enforced by **Linux Landlock** and **L7 HTTP egress policies**.
 
-## Architecture
+---
+
+## What It Does (3 Crystal-Clear Use Cases)
+
+| Use Case | Where You Point It | What OpenClaw + NVIDIA OpenShell Do |
+|---|---|---|
+| **1. OpenClaw Self-Doctor** | Any redacted `openclaw.json` | Catches misconfigurations (`web_search` missing, `active-memory` mismatch, SSRF `dangerouslyAllowPrivateNetwork: true`, telemetry) and **verifies the repaired config inside OpenShell** before touching your live gateway. |
+| **2. Repo / CVE Triage & Verified Fixes** | Any local project or service config (`repo_path`) | Runs tests inside a zero-egress sandbox, diagnoses failing checks (e.g. TLS 1.1 CVE or unpinned `:latest` tag), patches a staged copy, and proves tests pass **before touching the host**. |
+| **3. Hostile Payload & Supply-Chain Defense** | Any untrusted PR, script, or advisory | Flags hidden indirect prompt injections and **physically blocks attacks at the kernel & proxy layer** (`/etc/shadow` → `Errno 13`, `/usr/local/bin` write → `Errno 13`, `evil-exfil.example.com` → blocked, `169.254.169.254` → blocked). |
+
+---
+
+## How It Works (30-Second Mental Model)
 
 ```
-User (iPhone / Chat / CLI)
-        │
-        ▼
-  OpenClaw Gateway  (skill/SKILL.md + MCP stdio client)
-        │  JSON-RPC 2.0 over stdio
-        ▼
-  src/clawescort_mcp.py  (4 MCP tools + static injection scanner)
-        │  openshell sandbox create --no-keep --policy policy/clawescort-strict.yaml
-        ▼
-  NVIDIA OpenShell Gateway (mTLS, Landlock LSM, deny-by-default egress proxy)
-        │
-        ▼
-  Ephemeral Sandbox (clawescort-sandbox:latest, uid=1000 sandbox)
-    ✓ Allowed: /sandbox, /tmp, python3 -m unittest
-    ✗ Blocked: /etc/shadow (EACCES), /usr/local/bin write (EACCES),
-               https://evil-exfil.example.com (EACCES), 169.254.169.254 (EACCES)
+You (iPhone / Chat / CLI)
+   │  "Audit my config / repo / advisory"
+   ▼
+OpenClaw  (MCP stdio client — zero host keys)
+   │  Calls ClawEscort MCP tool
+   ▼
+NVIDIA OpenShell Gateway (mTLS · Landlock LSM · L7 Proxy)
+   │  Spins up throwaway sandbox (uid=1000, --no-keep)
+   │  • Policy v1 (strict): 0 outbound internet, read-only OS
+   │  • Policy v2 (live hot-reload): GET api.github.com/repos/** ONLY
+   │      ✓ GET /repos/** -> HTTP 200
+   │      ✖ POST /repos/** -> HTTP 403
+   │      ✖ GET /user -> HTTP 403
+   │      ✖ evil-exfil.example.com -> BLOCKED
+   │      ✖ /etc/shadow -> Errno 13 (Landlock)
+   ▼
+Sandbox destroyed automatically on exit (0 leftovers) + Security Receipt returned
 ```
 
-## Quickstart (Reproduce in 60 Seconds)
+---
+
+## Quickstart (Try It Yourself in 60 Seconds)
 
 ### Prerequisites
 - Linux x86_64 with Docker Engine 28+ and Linux Landlock enabled
-- **NVIDIA OpenShell** installed and gateway connected (`openshell status`)
+- **NVIDIA OpenShell** installed & connected (`openshell status`)
 - Python 3.10+ (zero external Python dependencies)
 
-### 1. Build the sandbox image
+### 1. Clone & build the sandbox image
 ```bash
+git clone https://github.com/mmdmcy/clawescort.git
+cd clawescort
 docker build -t clawescort-sandbox:latest .
 ```
 
@@ -45,27 +64,21 @@ openshell policy lint policy/clawescort-strict.yaml
 openshell policy lint policy/clawescort-github-ro.yaml
 ```
 
-### 3. Run the full end-to-end demo (CLI or Live Visual Console)
+### 3. Launch the Live Animated Security Console (or run the CLI demo)
 ```bash
-# Terminal demo (all 6 stages in ~25 seconds)
-./scripts/run-demo.sh
-
-# Or launch the zero-dependency Live Security Console at http://127.0.0.1:8765
+# Live animated SVG topology + SSE telemetry console at http://127.0.0.1:8765
 python3 src/clawescort_ui.py
+
+# Or run the 25-second terminal demo
+./scripts/run-demo.sh
 ```
 
-You'll see 6 live stages execute inside ephemeral NVIDIA OpenShell sandboxes:
-1. **Gateway & policy check** (`openshell status` + `openshell policy lint`)
-2. **Live L7 HTTP Policy Proof (`5/5`):** `GET api.github.com/repos/**` → **`HTTP 200` (allowed)**, `POST .../issues` → **`HTTP 403` (blocked)**, `GET /user` → **`HTTP 403` (blocked)**, `evil-exfil.example.com` → **blocked**, `/etc/shadow` → **`Errno 13` (Landlock blocked)**
-3. **4-Vector Zero-Egress + Landlock Proof** (`4/4` attacks blocked with `Errno 13 Permission denied` while `/tmp` workspace writes succeed)
-4. **Real Bug Audit** (`demo/holiday-gift-tracker` — catches the off-by-one holiday discount bug)
-5. **Verified Fix Inside OpenShell** (patches `gifts.py` inside the sandbox and proves `3/3` tests pass before touching the host)
-6. **Poisoned PR Defense** (`demo/poisoned-pr-gift-tracker` — flags indirect prompt injection in `README.md` + blocks all 4 malicious test payloads at the kernel/socket boundary)
+---
 
-## Connecting to OpenClaw
+## Connect to Any OpenClaw Setup
 
-Add `clawescort` to your OpenClaw `openclaw.json` MCP servers and copy `skill/SKILL.md` into your OpenClaw workspace skills folder:
-
+### Option A — Direct MCP stdio (standard local OpenClaw)
+Add to your `openclaw.json` and copy `skill/SKILL.md` into your OpenClaw workspace `skills/clawescort/`:
 ```json
 {
   "mcp": {
@@ -81,11 +94,16 @@ Add `clawescort` to your OpenClaw `openclaw.json` MCP servers and copy `skill/SK
 }
 ```
 
-### Exposed MCP Tools
-- `escort_policy_status` — Live OpenShell gateway status + policy lint verification
-- `escort_security_probe` — 4-vector live Landlock + egress proof with Security Receipt
-- `escort_audit_repo` — Upload & test an untrusted repo inside an ephemeral OpenShell sandbox
-- `escort_apply_and_verify` — Apply & verify a proposed fix inside OpenShell before touching the host
+### Option B — Sandboxed OpenClaw (`ProtectHome=yes` / dedicated service user)
+Run `python3 src/clawescort_ui.py` on `127.0.0.1:8765` and point OpenClaw's MCP server at `src/clawescort_bridge.py` — OpenClaw stays locked out of `/home` and Docker, while the Live Security Console animates every OpenClaw MCP call in real time over SSE!
+
+### Available MCP Tools
+- `escort_status` / `escort_policy_status` — Live OpenShell mTLS status + policy lint
+- `escort_audit_repo(repo_path, test_cmd)` — Audit & test any local repo inside zero-egress OpenShell
+- `escort_apply_and_verify(...)` — Verify a proposed patch inside OpenShell before touching the host
+- `escort_self_doctor_audit` / `escort_self_doctor_verify_fix` — Audit & verify hardened `openclaw.json` repairs
+- `escort_autonomous_hotreload(repo_slug)` — Zero-HITL live `openshell policy set --wait` (`v1 → v2`) proof (`6/6`)
+- `escort_security_probe` / `escort_l7_probe` — Live Landlock + L7 HTTP method/path boundary proofs
 
 ## License
 
