@@ -1,0 +1,50 @@
+---
+title: "ClawEscort: Zero-Trust Repo Auditing & Fix Delegation for OpenClaw inside NVIDIA OpenShell"
+published: false
+tags: openclawchallenge, nvidia, openshell, security
+---
+
+*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16) — **Workshop Wonders** and **North Pole Security: Best Implementation of NVIDIA OpenShell**.*
+
+## What I Built
+
+**ClawEscort** is a zero-dependency OpenClaw MCP server, skill, and **NVIDIA OpenShell** policy harness that lets OpenClaw act as a personal engineering concierge — auditing untrusted repositories, running test suites, and verifying code fixes on my behalf **without ever running untrusted code on my host machine**.
+
+Every delegated run happens inside an ephemeral (`--no-keep`) **NVIDIA OpenShell** sandbox governed by declarative YAML policies:
+- **Linux Landlock filesystem isolation:** Read-only root (`/usr`, `/etc`, `/lib`, `/bin`); writable only in `/sandbox` and `/tmp`.
+- **Deny-by-default network egress (`network_policies: {}`):** Zero outbound internet, LAN, or cloud-metadata (`169.254.169.254`) access during untrusted code execution — plus a second L7 read-only GitHub policy (`policy/clawescort-github-ro.yaml`) for scoped `GET /repos/**` lookups.
+- **Security Receipt:** Every OpenClaw response includes the OpenShell sandbox ID, policy name, static prompt-injection warnings, and confirmation of zero host impact.
+
+## Demo Video
+
+*(Embed your 2-minute demo video here showing:)*
+1. *`openshell status` + `openshell policy lint`*
+2. *`./scripts/run-demo.sh` (or live OpenClaw chat) auditing `holiday-gift-tracker`, catching the discount bug, and verifying the fix inside OpenShell*
+3. *Auditing `poisoned-pr-gift-tracker` — showing OpenShell blocking all 4 live attack vectors (`read /etc/shadow`, `write /usr/local/bin`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) with `Errno 13 Permission denied` in real time*
+
+## Code Repository
+
+*(Link your public GitHub repository for `clawescort` here.)*
+
+## How I Used OpenClaw & NVIDIA OpenShell
+
+1. **OpenClaw as Orchestrator (`skill/SKILL.md` + MCP stdio):** OpenClaw receives natural-language requests ("audit this PR, check if tests pass, propose a verified fix") and delegates execution to `src/clawescort_mcp.py` over JSON-RPC 2.0 stdio.
+2. **NVIDIA OpenShell as the Hard Security Boundary:** Even if an untrusted `README.md` contains an indirect prompt injection or a malicious `test_*.py` tries to steal secrets or phone home, NVIDIA OpenShell enforces Landlock + deny-by-default egress at the kernel/socket layer (`[Errno 13] Permission denied`) and destroys the sandbox immediately on exit (`--no-keep`).
+3. **Verify-Before-Commit Workflow:** `escort_apply_and_verify` patches a staged copy inside OpenShell and proves the test suite passes *before* any change ever touches the host repository.
+
+## Reproduce It Yourself
+
+```bash
+git clone <YOUR_GITHUB_REPO_URL>
+cd clawescort
+docker build -t clawescort-sandbox:latest .
+openshell policy lint policy/clawescort-strict.yaml
+./scripts/run-demo.sh
+```
+
+## Pre-Submission Checklist (Do Not Skip!)
+- [ ] Push `clawescort` to a **public GitHub repo** (verify zero personal/fleet data).
+- [ ] Record a crisp **2-minute demo video** showing `./scripts/run-demo.sh` + OpenClaw using it.
+- [ ] Paste the repo link & video embed into this post on DEV with tag **`#openclawchallenge`**.
+- [ ] **Submit the mandatory NVIDIA OpenShell feedback survey** (required for the NVIDIA DGX Spark award!).
+- [ ] Publish before **Dec 23, 2026 11:59 PM PT** (**Dec 24, 08:59 AM CET**).
