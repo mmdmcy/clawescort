@@ -4,7 +4,7 @@ published: false
 tags: openclawchallenge, nvidia, openshell, security
 ---
 
-*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16) — **All I Want for Clawmas** (or **Workshop Wonders**) and **North Pole Security: Best Implementation of NVIDIA OpenShell**.*
+*This is a submission for the [OpenClaw Challenge: Round 2](https://dev.to/challenges/openclaw-2026-12-16) — **All I Want for Clawmas** and **North Pole Security: Best Implementation of NVIDIA OpenShell**.*
 
 ## What I Built
 
@@ -19,11 +19,11 @@ Every delegated run happens inside an ephemeral **NVIDIA OpenShell** sandbox gov
 
 ## Demo Video (2-Minute Shot-by-Shot Script)
 
-*(Embed your 2-minute demo video here — record in OBS Studio with facecam PiP:)*
+*(Embed your 2-minute demo video here — live 3-Act Autopilot runs in **44.1s** real time with zero speed-up; record in OBS Studio with facecam PiP:)*
 1. **0:00–0:20 (Facecam Hook):** Hold up the tiny Lenovo ThinkCentre M700 Tiny: *"This tiny box is my whole homelab — Navidrome, Jellyfin, RustDesk, and OpenClaw. I'm leaving for Christmas vacation in a few days and want OpenClaw to watch for CVEs and alerts autonomously — without giving an AI keys to my house. That's why I built ClawEscort on NVIDIA OpenShell."*
-2. **0:20–0:55 (Act 1 — Homelab CVE Alert & Verified Fix in OpenShell):** Message **OpenClaw** (or click **Run Homelab Vacation Autopilot** at `http://127.0.0.1:8765`) → Act 1a detects `HOMELAB-CVE-2026-4412` (TLS 1.1 fallback + unpinned `:latest` tag) inside an ephemeral OpenShell sandbox; Act 1b patches to TLS 1.3 + pinned `v2.4.1` and proves compliance tests pass inside OpenShell before touching the host.
-3. **0:55–1:30 (Act 2 — Poisoned Supply-Chain Advisory Blocked Live):** Act 2 runs a compromised advisory containing an indirect prompt injection + 4 live attack vectors (`/etc/shadow`, `/usr/local/bin/claw-backdoor`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) — NVIDIA OpenShell blocks **all 4 live** (`Errno 13 Permission denied`).
-4. **1:30–2:00 (Act 3 — Zero-HITL Live Policy Hot-Reload `v1 → v2`):** Act 3 proves a single running sandbox starts locked under `clawescort-strict.yaml`, autonomously hot-reloads `clawescort-github-ro.yaml` (`Policy version 2 loaded`), unlocks `GET /repos/**` (`HTTP 200`), keeps `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil, and Landlock `/etc/shadow` blocked, and cleans up (`0` sandboxes left).
+2. **0:20–1:05 (44s Real-Time 3-Act Vacation Autopilot at `http://127.0.0.1:8765`):** Click **Run Homelab Vacation Autopilot** → Act 1a (`8.8s`) detects `HOMELAB-CVE-2026-4412` (TLS 1.1 + unpinned `:latest`); Act 1b (`10.2s`) patches to TLS 1.3 + `v2.4.1` and verifies inside OpenShell before touching the host; Act 2 (`8.3s`) flags indirect prompt injection + blocks all 4 attacks live (`Errno 13`); Act 3 (`16.7s`) hot-reloads `clawescort-strict.yaml` → `clawescort-github-ro.yaml` (`v1 → v2`, `6/6`) on one running sandbox.
+3. **1:05–1:45 (OpenClaw Live MCP Call + Security Receipt):** Message **OpenClaw** directly to invoke `escort_audit_repo` / `escort_self_doctor_audit` over MCP while the Security Console animates live over SSE, and show `openshell sandbox list` (`No sandboxes found.`).
+4. **1:45–2:00 (Close):** Zero-HITL takeaway + `https://github.com/mmdmcy/clawescort`.
 
 ## Code Repository
 

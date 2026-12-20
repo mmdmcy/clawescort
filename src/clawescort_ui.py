@@ -462,13 +462,27 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length") or "0")
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._send(400, b'{"error":"invalid Content-Length"}', "application/json")
+            return
+        if length > 65536:
+            self._send(413, b'{"error":"request body too large (max 64 KiB)"}', "application/json")
+            return
         body_data: Dict[str, Any] = {}
         if length > 0:
-            try:
-                body_data = json.loads(self.rfile.read(min(length, 65536)).decode() or "{}")
-            except Exception:
-                body_data = {}
+            raw_body = self.rfile.read(length).decode("utf-8", errors="replace").strip()
+            if raw_body:
+                try:
+                    parsed = json.loads(raw_body)
+                except json.JSONDecodeError:
+                    self._send(400, b'{"error":"invalid JSON body"}', "application/json")
+                    return
+                if not isinstance(parsed, dict):
+                    self._send(400, b'{"error":"JSON body must be an object"}', "application/json")
+                    return
+                body_data = parsed
         slug = body_data.get("repo_slug") or m.DEFAULT_TEST_REPO
         routes = {
             "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload(slug)),
@@ -477,6 +491,14 @@ class Handler(BaseHTTPRequestHandler):
             "/api/audit-repo": ("Audit Repository in OpenShell", lambda: m.tool_escort_audit_repo(
                 body_data.get("repo_path", str(m.REPO_ROOT / "demo" / "homelab-cve-alert")),
                 body_data.get("test_cmd", "python3 -m unittest -v"),
+            )),
+            "/api/apply-and-verify": ("Apply & Verify Patch in OpenShell", lambda: m.tool_escort_apply_and_verify(
+                body_data.get("repo_path", ""),
+                body_data.get("relative_file", ""),
+                body_data.get("old_text", ""),
+                body_data.get("new_text", ""),
+                body_data.get("test_cmd", "python3 -m unittest -v"),
+                bool(body_data.get("commit_to_host", False)),
             )),
             "/api/doctor-audit": ("OpenClaw Self-Doctor (Audit openclaw.json in OpenShell)", lambda: m.tool_escort_self_doctor(
                 body_data.get("config_path")
@@ -583,9 +605,14 @@ class Handler(BaseHTTPRequestHandler):
         label, fn = spec
         src = "OpenClaw MCP" if "Python-urllib" in (self.headers.get("User-Agent") or "") else "Security Console"
         emit("start", {"action": self.path, "label": label, "source": src})
-        raw_res = fn()
-        if "error" in raw_res:
-            self._send(400, json.dumps(raw_res).encode(), "application/json")
+        try:
+            raw_res = fn()
+        except Exception as exc:
+            self._send(400, json.dumps({"error": f"request failed: {exc}"}).encode(), "application/json")
+            return
+        if not isinstance(raw_res, dict) or "error" in raw_res:
+            payload = raw_res if isinstance(raw_res, dict) else {"error": str(raw_res)}
+            self._send(400, json.dumps(payload).encode(), "application/json")
             return
         res = _record_and_emit(self.path, label, raw_res)
         self._send(200, json.dumps(res).encode(), "application/json")

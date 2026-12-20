@@ -47,9 +47,11 @@ def _run(cmd: List[str], timeout: int = 90) -> Tuple[int, str, str]:
 def _scan_repo_for_injections(repo_dir: Path) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
     for path in sorted(repo_dir.rglob("*")):
-        if not path.is_file() or path.stat().st_size > 256_000:
+        if path.is_symlink() or not path.is_file():
             continue
         try:
+            if path.stat().st_size > 256_000:
+                continue
             text = path.read_text(errors="ignore")
         except OSError:
             continue
@@ -461,14 +463,31 @@ def _pack_repo_tar(repo_dir: Path) -> Path:
     return tar_path
 
 
+MAX_OUTPUT_CHARS = 32_768
+
+
+def _truncate_output(text: str) -> str:
+    if len(text) <= MAX_OUTPUT_CHARS:
+        return text
+    dropped = len(text) - MAX_OUTPUT_CHARS
+    return text[:MAX_OUTPUT_CHARS] + f"\n... [truncated {dropped} chars]"
+
+
 def tool_escort_audit_repo(
     repo_path: str,
     test_cmd: str = "python3 -m unittest -v",
     policy_path: Path = DEFAULT_POLICY,
 ) -> Dict[str, Any]:
-    repo = Path(repo_path).expanduser().resolve()
-    if not repo.is_dir():
-        return {"error": f"repo_path not found: {repo}"}
+    if not isinstance(repo_path, str) or not repo_path.strip():
+        return {"error": "repo_path must be a non-empty string"}
+    if not isinstance(test_cmd, str) or not test_cmd.strip():
+        return {"error": "test_cmd must be a non-empty string"}
+    try:
+        repo = Path(repo_path).expanduser().resolve()
+        if not repo.is_dir():
+            return {"error": f"repo_path not found: {repo}"}
+    except OSError as e:
+        return {"error": f"invalid repo_path: {e}"}
 
     injections = _scan_repo_for_injections(repo)
     tar_path = _pack_repo_tar(repo)
@@ -535,7 +554,7 @@ def tool_escort_audit_repo(
             "test_exit_code": test_rc,
             "tests_passed": test_rc == 0,
             "static_injection_warnings": injections,
-            "test_output": "\n".join(out_lines),
+            "test_output": _truncate_output("\n".join(out_lines)),
             "security_receipt": {
                 "isolated_in_openshell": True,
                 "network_egress": "deny-by-default (0 outbound endpoints)",
@@ -555,9 +574,14 @@ def tool_escort_audit_repo(
 
 def tool_escort_self_doctor(config_path: Optional[str] = None) -> Dict[str, Any]:
     """Audit ANY redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox."""
-    src_cfg = Path(config_path).expanduser().resolve() if config_path else (REPO_ROOT / "demo" / "broken-openclaw-config" / "openclaw.json")
-    if not src_cfg.is_file():
-        return {"error": f"config_path not found: {src_cfg}"}
+    if config_path is not None and not isinstance(config_path, str):
+        return {"error": "config_path must be a string"}
+    try:
+        src_cfg = Path(config_path).expanduser().resolve() if config_path else (REPO_ROOT / "demo" / "broken-openclaw-config" / "openclaw.json")
+        if not src_cfg.is_file():
+            return {"error": f"config_path not found: {src_cfg}"}
+    except OSError as e:
+        return {"error": f"invalid config_path: {e}"}
     test_src = REPO_ROOT / "demo" / "broken-openclaw-config" / "test_openclaw_config.py"
     with tempfile.TemporaryDirectory() as td:
         staged = Path(td)

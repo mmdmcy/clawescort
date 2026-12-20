@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from typing import Any, Dict
 
@@ -32,6 +33,39 @@ TOOLS = [
                 "test_cmd": {"type": "string", "description": "Test command to execute inside OpenShell", "default": "python3 -m unittest -v"},
             },
             "required": ["repo_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "escort_apply_and_verify",
+        "description": "Apply a proposed patch to a staged copy of a repo and verify tests pass inside an ephemeral NVIDIA OpenShell sandbox before touching the host (commit_to_host defaults to false).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_path": {"type": "string", "description": "Local path to repository"},
+                "relative_file": {"type": "string", "description": "Relative file path inside repo to patch"},
+                "old_text": {"type": "string", "description": "Exact existing text to replace"},
+                "new_text": {"type": "string", "description": "Replacement text"},
+                "test_cmd": {"type": "string", "description": "Test command to run inside OpenShell", "default": "python3 -m unittest -v"},
+                "commit_to_host": {"type": "boolean", "description": "Only write back to host if sandbox tests pass", "default": False},
+            },
+            "required": ["repo_path", "relative_file", "old_text", "new_text"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "escort_security_probe",
+        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_l7_probe",
+        "description": "Run a live L7 HTTP method/path policy proof (GET /repos/** allowed, POST and /user blocked) inside an ephemeral NVIDIA OpenShell sandbox.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)"}
+            },
             "additionalProperties": False,
         },
     },
@@ -82,6 +116,9 @@ TOOLS = [
 ENDPOINT_MAP = {
     "escort_status": ("GET", "/api/status"),
     "escort_audit_repo": ("POST", "/api/audit-repo"),
+    "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
+    "escort_security_probe": ("POST", "/api/probe"),
+    "escort_l7_probe": ("POST", "/api/l7-probe"),
     "escort_self_doctor_audit": ("POST", "/api/doctor-audit"),
     "escort_self_doctor_verify_fix": ("POST", "/api/doctor-fix"),
     "escort_triage_homelab_cve": ("POST", "/api/audit-cve"),
@@ -102,6 +139,11 @@ def call_console(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:
             return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode())
+        except Exception:
+            return {"error": f"HTTP {e.code} from {BASE_URL}{path}"}
     except Exception as e:
         return {"error": f"ClawEscort console unreachable at {BASE_URL}{path}: {e}"}
 

@@ -64,13 +64,19 @@ openshell policy lint policy/clawescort-strict.yaml
 openshell policy lint policy/clawescort-github-ro.yaml
 ```
 
-### 3. Launch the Live Animated Security Console (or run the CLI demo)
+### 3. Launch the Live Animated Security Console (or run the CLI / ASCII demo)
 ```bash
 # Live animated SVG topology + SSE telemetry console at http://127.0.0.1:8765
 python3 src/clawescort_ui.py
 
-# Or run the 25-second terminal demo
+# Or run the animated ASCII terminal demo (~50s)
+python3 scripts/demo_ascii.py
+
+# Or run the full 5-stage CLI verification suite (~45s)
 ./scripts/run-demo.sh
+
+# Or audit any local repository directly from the CLI
+python3 src/clawescort_mcp.py --cli audit --repo /path/to/your/repo --cmd "pytest -q"
 ```
 
 ---
@@ -97,13 +103,16 @@ Add to your `openclaw.json` and copy `skill/SKILL.md` into your OpenClaw workspa
 ### Option B — Sandboxed OpenClaw (`ProtectHome=yes` / dedicated service user)
 Run `python3 src/clawescort_ui.py` on `127.0.0.1:8765` and point OpenClaw's MCP server at `src/clawescort_bridge.py` — OpenClaw stays locked out of `/home` and Docker, while the Live Security Console animates every OpenClaw MCP call in real time over SSE!
 
-### Available MCP Tools
-- `escort_status` / `escort_policy_status` — Live OpenShell mTLS status + policy lint
-- `escort_audit_repo(repo_path, test_cmd)` — Audit & test any local repo inside zero-egress OpenShell
-- `escort_apply_and_verify(...)` — Verify a proposed patch inside OpenShell before touching the host
-- `escort_self_doctor_audit` / `escort_self_doctor_verify_fix` — Audit & verify hardened `openclaw.json` repairs
+### Available MCP Tools (`src/clawescort_mcp.py`)
+- `escort_policy_status` — Live OpenShell mTLS status + policy lint
+- `escort_audit_repo(repo_path, test_cmd)` — Audit & test any local repo inside zero-egress OpenShell (supports arbitrary repo sizes via `openshell sandbox upload`)
+- `escort_apply_and_verify(repo_path, relative_file, old_text, new_text, test_cmd, commit_to_host)` — Verify a proposed patch inside OpenShell before touching the host
+- `escort_self_doctor_audit(config_path)` — Audit any redacted `openclaw.json` inside OpenShell
 - `escort_autonomous_hotreload(repo_slug)` — Zero-HITL live `openshell policy set --wait` (`v1 → v2`) proof (`6/6`)
-- `escort_security_probe` / `escort_l7_probe` — Live Landlock + L7 HTTP method/path boundary proofs
+- `escort_security_probe` — Live 4-vector Landlock + zero-egress boundary proof
+- `escort_l7_probe(repo_slug)` — Live L7 HTTP method/path (`GET /repos/**` vs `POST` & `/user`) proof
+
+*(Option B's `src/clawescort_bridge.py` exposes all of the above over localhost HTTP to the Live Security Console, plus quick demo shortcuts.)*
 
 ## License
 

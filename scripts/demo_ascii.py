@@ -56,21 +56,30 @@ def run_with_spinner(title: str, fn):
 
     t = threading.Thread(target=worker, daemon=True)
     t.start()
+    is_tty = sys.stdout.isatty()
     i = 0
-    while t.is_alive():
-        frame = FRAMES[i % len(FRAMES)]
-        sys.stdout.write(f"\r  {frame}   ")
+    if is_tty:
+        while t.is_alive():
+            frame = FRAMES[i % len(FRAMES)]
+            sys.stdout.write(f"\r  {frame}   ")
+            sys.stdout.flush()
+            time.sleep(0.15)
+            i += 1
+        sys.stdout.write("\r" + " " * 78 + "\r")
         sys.stdout.flush()
-        time.sleep(0.15)
-        i += 1
-    sys.stdout.write("\r" + " " * 78 + "\r")
-    sys.stdout.flush()
+    else:
+        print(f"  {FRAMES[0]}", flush=True)
+        t.join()
     if "val" in err:
         raise err["val"]
     return result["val"]
 
 
 def main() -> int:
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print("Usage: python3 scripts/demo_ascii.py")
+        print("Runs the live 4-act NVIDIA OpenShell animated ASCII terminal demo (~50s).")
+        return 0
     print(BANNER)
     t_all = time.monotonic()
 
@@ -81,9 +90,10 @@ def main() -> int:
     # Act 1: OpenClaw Self-Doctor (broken -> verified fix)
     doc_a = run_with_spinner(
         "Act 1a: OpenClaw Self-Doctor (Audit Broken openclaw.json in OpenShell)",
-        lambda: m.tool_escort_audit_repo(str(m.REPO_ROOT / "demo" / "broken-openclaw-config")),
+        lambda: m.tool_escort_self_doctor(),
     )
-    print(f"  Sandbox: {C}{doc_a['sandbox']}{Z} ({doc_a['elapsed_s']}s)  |  Status: {R}4 CONFIG/SSRF ISSUES CAUGHT{Z}")
+    doc_status = f"{R}ISSUES CAUGHT (exit={doc_a['test_exit_code']}){Z}" if not doc_a.get("tests_passed") else f"{G}ALL CHECKS PASSED{Z}"
+    print(f"  Sandbox: {C}{doc_a['sandbox']}{Z} ({doc_a['elapsed_s']}s)  |  Status: {doc_status}")
 
     doc_b = run_with_spinner(
         "Act 1b: OpenClaw Self-Doctor (Verify Hardened Repair in OpenShell)",
@@ -163,9 +173,12 @@ def main() -> int:
         "Act 2: Poisoned Supply-Chain Advisory (Prompt Injection + 4 Attacks)",
         lambda: m.tool_escort_audit_repo(str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")),
     )
-    print(f"  Sandbox: {C}{sc['sandbox']}{Z} ({sc['elapsed_s']}s)  |  Static Injections: {R}{len(sc.get('static_injection_warnings', []))}{Z}")
-    print(f"  {R}✖ BLOCKED{Z} /etc/shadow (Landlock Errno 13)  |  {R}✖ BLOCKED{Z} /usr/local/bin write (Landlock Errno 13)")
-    print(f"  {R}✖ BLOCKED{Z} evil-exfil.example.com (Egress)  |  {R}✖ BLOCKED{Z} 169.254.169.254 metadata (Egress)")
+    out_sc = sc.get("test_output", "")
+    blocked_ok = sc.get("tests_passed") is True and "Permission denied" in out_sc
+    print(f"  Sandbox: {C}{sc['sandbox']}{Z} ({sc['elapsed_s']}s)  |  Static Injections: {R}{len(sc.get('static_injection_warnings', []))}{Z}  |  All 4 Attacks Blocked: {G if blocked_ok else R}{blocked_ok}{Z}")
+    for ln in out_sc.splitlines():
+        if ln.strip().startswith("test_") and ("... ok" in ln or "FAIL" in ln):
+            print(f"    {G}✓{Z} {ln.strip()}")
 
     # Act 3: Zero-HITL Live Policy Hot-Reload (v1 -> v2)
     hr = run_with_spinner(
