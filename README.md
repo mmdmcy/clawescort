@@ -72,11 +72,11 @@ python3 src/clawescort_ui.py
 # Or run the animated ASCII terminal demo (~50s)
 python3 scripts/demo_ascii.py
 
-# Or run the full 5-stage CLI verification suite (~45s)
+# Or run the full 6-stage CLI verification suite (~45s)
 ./scripts/run-demo.sh
 
 # Or audit any local repository directly from the CLI
-python3 src/clawescort_mcp.py --cli audit --repo /path/to/your/repo --cmd "pytest -q"
+python3 src/clawescort_mcp.py --cli audit --repo /path/to/your/repo --cmd "python3 -m unittest -v"
 ```
 
 ---
@@ -106,7 +106,7 @@ Run `python3 src/clawescort_ui.py` on `127.0.0.1:8765` and point OpenClaw's MCP 
 ### Available MCP Tools (`src/clawescort_mcp.py`)
 - `escort_policy_status` — Live OpenShell mTLS status + policy lint
 - `escort_audit_repo(repo_path, test_cmd)` — Audit & test any local repo inside zero-egress OpenShell (supports arbitrary repo sizes via `openshell sandbox upload`)
-- `escort_apply_and_verify(repo_path, relative_file, old_text, new_text, test_cmd, commit_to_host)` — Verify a proposed patch inside OpenShell before touching the host
+- `escort_apply_and_verify(repo_path, rel_file, old_text, new_text, test_cmd, commit_to_host)` — Verify a proposed patch inside OpenShell before touching the host
 - `escort_self_doctor_audit(config_path)` — Audit any redacted `openclaw.json` inside OpenShell
 - `escort_autonomous_hotreload(repo_slug)` — Zero-HITL live `openshell policy set --wait` (`v1 → v2`) proof (`6/6`)
 - `escort_security_probe` — Live 4-vector Landlock + zero-egress boundary proof

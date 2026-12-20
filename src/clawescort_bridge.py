@@ -43,13 +43,13 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "repo_path": {"type": "string", "description": "Local path to repository"},
-                "relative_file": {"type": "string", "description": "Relative file path inside repo to patch"},
+                "rel_file": {"type": "string", "description": "Relative file path inside repo to patch"},
                 "old_text": {"type": "string", "description": "Exact existing text to replace"},
                 "new_text": {"type": "string", "description": "Replacement text"},
                 "test_cmd": {"type": "string", "description": "Test command to run inside OpenShell", "default": "python3 -m unittest -v"},
                 "commit_to_host": {"type": "boolean", "description": "Only write back to host if sandbox tests pass", "default": False},
             },
-            "required": ["repo_path", "relative_file", "old_text", "new_text"],
+            "required": ["repo_path", "rel_file", "old_text", "new_text"],
             "additionalProperties": False,
         },
     },
@@ -134,7 +134,9 @@ def call_console(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return {"error": f"unknown tool: {tool_name}"}
     method, path = spec
     data = json.dumps(args or {}).encode() if method == "POST" else None
-    headers = {"Content-Type": "application/json"} if method == "POST" else {}
+    headers = {"X-ClawEscort-Source": "OpenClaw MCP"}
+    if method == "POST":
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(BASE_URL + path, method=method, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:

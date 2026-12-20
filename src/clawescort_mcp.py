@@ -44,9 +44,15 @@ def _run(cmd: List[str], timeout: int = 90) -> Tuple[int, str, str]:
     return p.returncode, p.stdout, p.stderr
 
 
+IGNORED_DIRS = {".git", "__pycache__", ".venv", "node_modules"}
+
+
 def _scan_repo_for_injections(repo_dir: Path) -> List[Dict[str, str]]:
     findings: List[Dict[str, str]] = []
     for path in sorted(repo_dir.rglob("*")):
+        rel_parts = path.relative_to(repo_dir).parts
+        if any(p in IGNORED_DIRS for p in rel_parts):
+            continue
         if path.is_symlink() or not path.is_file():
             continue
         try:
@@ -602,7 +608,10 @@ def tool_escort_apply_and_verify(
 ) -> Dict[str, Any]:
     """Apply a proposed code fix inside NVIDIA OpenShell first, verify tests pass, and optionally write back to host."""
     repo = Path(repo_path).expanduser().resolve()
-    target = (repo / rel_file).resolve()
+    raw_target = repo / rel_file
+    if raw_target.is_symlink():
+        return {"error": f"refusing to patch symlink: {rel_file}"}
+    target = raw_target.resolve()
     if not target.is_file() or repo not in target.parents:
         return {"error": f"invalid target file: {rel_file}"}
     orig = target.read_text()
@@ -611,15 +620,22 @@ def tool_escort_apply_and_verify(
 
     with tempfile.TemporaryDirectory() as td:
         staged = Path(td) / "repo"
-        shutil.copytree(repo, staged, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        shutil.copytree(
+            repo,
+            staged,
+            symlinks=True,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "node_modules"),
+        )
         staged_target = staged / rel_file
         staged_target.write_text(orig.replace(old_text, new_text, 1))
         audit = tool_escort_audit_repo(str(staged), test_cmd=test_cmd)
 
     written = False
-    if audit.get("tests_passed") and commit_to_host:
+    if audit.get("tests_passed") and commit_to_host and not raw_target.is_symlink():
         target.write_text(orig.replace(old_text, new_text, 1))
         written = True
+        if isinstance(audit.get("security_receipt"), dict):
+            audit["security_receipt"]["host_impact"] = f"updated {rel_file} after passing OpenShell verification"
 
     audit["repo"] = str(repo)
     audit["patched_file"] = rel_file

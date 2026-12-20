@@ -44,7 +44,7 @@ def emit(event_type: str, payload: Dict[str, Any]) -> None:
             _SUBSCRIBERS.remove(q)
 
 
-def _record_and_emit(action: str, label: str, result: Dict[str, Any]) -> Dict[str, Any]:
+def _record_and_emit(action: str, label: str, result: Dict[str, Any], source: str = "Security Console") -> Dict[str, Any]:
     sb = result.get("sandbox", "sandbox")
     _STATS["created"] += 1
     _STATS["destroyed"] += 1
@@ -89,7 +89,7 @@ def _record_and_emit(action: str, label: str, result: Dict[str, Any]) -> Dict[st
                     "detail": "Blocked inside NVIDIA OpenShell sandbox (Errno 13 Permission denied)",
                 })
 
-    emit("result", {"action": action, "label": label, "data": result})
+    emit("result", {"action": action, "label": label, "source": source, "data": result})
     return result
 
 
@@ -494,7 +494,7 @@ class Handler(BaseHTTPRequestHandler):
             )),
             "/api/apply-and-verify": ("Apply & Verify Patch in OpenShell", lambda: m.tool_escort_apply_and_verify(
                 body_data.get("repo_path", ""),
-                body_data.get("relative_file", ""),
+                body_data.get("rel_file") or body_data.get("relative_file", ""),
                 body_data.get("old_text", ""),
                 body_data.get("new_text", ""),
                 body_data.get("test_cmd", "python3 -m unittest -v"),
@@ -603,18 +603,23 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b'{"error":"not found"}', "application/json")
             return
         label, fn = spec
-        src = "OpenClaw MCP" if "Python-urllib" in (self.headers.get("User-Agent") or "") else "Security Console"
+        src = self.headers.get("X-ClawEscort-Source") or (
+            "OpenClaw MCP" if "Python-urllib" in (self.headers.get("User-Agent") or "") else "Security Console"
+        )
         emit("start", {"action": self.path, "label": label, "source": src})
         try:
             raw_res = fn()
         except Exception as exc:
-            self._send(400, json.dumps({"error": f"request failed: {exc}"}).encode(), "application/json")
+            err_payload = {"error": f"request failed: {exc}"}
+            emit("error", {"action": self.path, "label": label, "source": src, "data": err_payload})
+            self._send(400, json.dumps(err_payload).encode(), "application/json")
             return
         if not isinstance(raw_res, dict) or "error" in raw_res:
             payload = raw_res if isinstance(raw_res, dict) else {"error": str(raw_res)}
+            emit("error", {"action": self.path, "label": label, "source": src, "data": payload})
             self._send(400, json.dumps(payload).encode(), "application/json")
             return
-        res = _record_and_emit(self.path, label, raw_res)
+        res = _record_and_emit(self.path, label, raw_res, source=src)
         self._send(200, json.dumps(res).encode(), "application/json")
 
 
