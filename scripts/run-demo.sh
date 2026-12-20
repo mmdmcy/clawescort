@@ -13,8 +13,8 @@ banner() {
 banner "1. NVIDIA OpenShell Gateway & Policy Lint"
 $CLI --cli status
 
-banner "2. Live L7 HTTP Policy Proof inside NVIDIA OpenShell (GET /repos/** ✓ vs POST /user exfil ✗)"
-$CLI --cli l7-probe
+banner "2. Autonomous Live Policy Hot-Reload (Zero Human-in-the-Loop, 6/6)"
+$CLI --cli hotreload
 
 banner "3. Live 4-Vector Zero-Egress + Landlock Proof inside NVIDIA OpenShell"
 $CLI --cli probe

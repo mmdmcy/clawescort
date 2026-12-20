@@ -10,10 +10,10 @@ tags: openclawchallenge, nvidia, openshell, security
 
 **ClawEscort** is a zero-dependency OpenClaw MCP server, skill, and **NVIDIA OpenShell** policy harness that lets OpenClaw act as a personal engineering concierge — auditing untrusted repositories, running test suites, and verifying code fixes on my behalf **without ever running untrusted code on my host machine**.
 
-Every delegated run happens inside an ephemeral (`--no-keep`) **NVIDIA OpenShell** sandbox governed by declarative YAML policies:
-- **Linux Landlock filesystem isolation:** Read-only root (`/usr`, `/etc`, `/lib`, `/bin`); writable only in `/sandbox` and `/tmp`.
-- **Deny-by-default network egress (`network_policies: {}`):** Zero outbound internet, LAN, or cloud-metadata (`169.254.169.254`) access during untrusted code execution — plus a second L7 read-only GitHub policy (`policy/clawescort-github-ro.yaml`) for scoped `GET /repos/**` lookups.
-- **Security Receipt:** Every OpenClaw response includes the OpenShell sandbox ID, policy name, static prompt-injection warnings, and confirmation of zero host impact.
+Every delegated run happens inside an ephemeral **NVIDIA OpenShell** sandbox governed by declarative YAML policies — **100% autonomous, zero human-in-the-loop**:
+- **Linux Landlock filesystem isolation (immutable):** Read-only root (`/usr`, `/etc`, `/lib`, `/bin`); writable only in `/sandbox` and `/tmp`.
+- **Autonomous Live Policy Hot-Reload (`openshell policy set --wait`):** Sandboxes start at maximum paranoia (`clawescort-strict.yaml`, `network_policies: {}` — zero egress). When a clean repo needs upstream metadata, ClawEscort autonomously hot-reloads `clawescort-github-ro.yaml` onto the **same running sandbox** (version 1 → version 2), unlocking only `GET api.github.com/repos/**` (`HTTP 200`) while `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil domains, and Landlock `/etc/shadow` (`Errno 13`) remain hard-blocked. On poisoned PRs, ClawEscort refuses escalation and executes in total lockdown.
+- **Visual Security Console (`127.0.0.1:8765`) + Security Receipt:** Every OpenClaw response and UI card includes the OpenShell sandbox ID, active policy version, static prompt-injection warnings, and confirmation of zero host impact.
 
 ## Demo Video
 

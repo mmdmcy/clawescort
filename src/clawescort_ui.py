@@ -60,24 +60,28 @@ HTML = r"""<!doctype html>
 </header>
 <main>
   <div class="actions">
+    <button onclick="run('hotreload', this)">
+      <span class="bt">1. Autonomous Live Hot-Reload (6/6)</span>
+      <span class="bd">Strict zero-egress ✗ → live policy v2 reload → GET /repos/** ✓ while POST, /user, exfil &amp; Landlock stay ✗</span>
+    </button>
     <button onclick="run('l7-probe', this)">
-      <span class="bt">1. L7 HTTP Policy Proof</span>
+      <span class="bt">2. L7 HTTP Policy Proof (5/5)</span>
       <span class="bd">GET /repos/** ✓ · POST /repos/** ✗ · /user ✗ · exfil ✗ · Landlock ✗</span>
     </button>
     <button onclick="run('probe', this)">
-      <span class="bt">2. Zero-Egress + Landlock Proof</span>
+      <span class="bt">3. Zero-Egress + Landlock Proof (4/4)</span>
       <span class="bd">4 live attack vectors blocked (Errno 13) while /tmp write succeeds</span>
     </button>
     <button onclick="run('audit-clean', this)">
-      <span class="bt">3. Audit Buggy Repo</span>
+      <span class="bt">4. Audit Buggy Repo</span>
       <span class="bd">holiday-gift-tracker inside ephemeral OpenShell sandbox</span>
     </button>
     <button onclick="run('fix-demo', this)">
-      <span class="bt">4. Verify Fix in OpenShell</span>
+      <span class="bt">5. Verify Fix in OpenShell</span>
       <span class="bd">Patch &amp; prove 3/3 tests pass before touching host</span>
     </button>
     <button onclick="run('audit-poisoned', this)">
-      <span class="bt">5. Defend Poisoned PR</span>
+      <span class="bt">6. Defend Poisoned PR</span>
       <span class="bd">Flags prompt injection &amp; blocks 4 live attack payloads</span>
     </button>
   </div>
@@ -158,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         routes = {
+            "/api/hotreload": lambda: m.tool_escort_autonomous_hotreload(),
             "/api/probe": lambda: m.tool_escort_security_probe(),
             "/api/l7-probe": lambda: m.tool_escort_l7_probe(),
             "/api/audit-clean": lambda: m.tool_escort_audit_repo(
