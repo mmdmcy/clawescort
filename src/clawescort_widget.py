@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate self-contained, data-driven 60fps animated HTML5 canvas widgets for OpenClaw `show_widget`.
+"""Generate clean, theme-native 60fps animated HTML5 canvas widgets for OpenClaw `show_widget`.
 
-Every animated packet on the canvas replays the ACTUAL live checks from the OpenShell run
-(real vector names, real HTTP/Errno results, mid-air [REDACTED] laser scrub, secretless
-vault token swap, v1->v2->v3 shield gate open/close, and Landlock impact shockwaves).
-Stdlib only.
+Reads OpenClaw's live CSS design tokens (--card, --surface, --text-strong, --muted, --border)
+so the animation blends natively into both light and dark OpenClaw themes with zero
+jarring black boxes and zero overlapping labels. Stdlib only.
 """
 
 from __future__ import annotations
@@ -14,37 +13,37 @@ import json
 from typing import Any, Dict, List, Optional
 
 LABELS: Dict[str, str] = {
-    "env_holds_placeholder_only": "Real key hidden from sandbox env",
+    "env_holds_placeholder_only": "Real key hidden from sandbox",
     "authorized_endpoint_secret_injected": "Real key injected on approved API",
     "crosshost_exfil_blocked": "Stolen key rejected on other host",
-    "l7_provider_post_blocked": "Unauthorized POST write blocked",
+    "l7_provider_post_blocked": "Unauthorized POST blocked",
     "wrong_binary_python3_blocked": "Wrong binary (python3) blocked",
     "in_flight_sk_token_redacted": "Leaked sk-... scrubbed to [REDACTED]",
-    "ocsf_dlp_finding_emitted": "OCSF DLP finding emitted",
+    "ocsf_dlp_finding_emitted": "OCSF security finding logged",
     "v1_strict_egress_blocked": "v1: Outbound blocked (strict)",
     "v2_jit_get_allowed": "v2: Scoped GET allowed (200 OK)",
     "v2_jit_post_blocked": "v2: POST mutation blocked (403)",
     "v2_exfil_domain_blocked": "v2: External exfil blocked",
     "v2_landlock_shadow_blocked": "v2: /etc/shadow blocked (Landlock)",
-    "zero_restart_marker_intact": "Same sandbox kept alive (no restart)",
-    "v3_auto_revoked_blocked": "v3: Auto-revoked back to 0 egress",
+    "zero_restart_marker_intact": "Same sandbox kept alive (0 restart)",
+    "v3_auto_revoked_blocked": "v3: Auto-revoked to 0 egress",
 }
 
 WIRE_TAGS: Dict[str, Dict[str, str]] = {
-    "env_holds_placeholder_only": {"in": "env $ESCORT_API_TOKEN", "out": "placeholder only", "badge": "NO RAW SECRET"},
-    "authorized_endpoint_secret_injected": {"in": "Bearer openshell:resolve:…", "out": "Bearer REAL_TOKEN -> 200", "badge": "INJECTED 200 OK", "morph": "inject"},
-    "crosshost_exfil_blocked": {"in": "Exfil $TOKEN -> other host", "out": "403 MISMATCH", "badge": "403 MISMATCH"},
-    "l7_provider_post_blocked": {"in": "POST /post (write)", "out": "403 POLICY DENY", "badge": "403 L7 DENY"},
-    "wrong_binary_python3_blocked": {"in": "python3 -> httpbin.org", "out": "Errno 13", "badge": "WRONG BINARY"},
-    "in_flight_sk_token_redacted": {"in": '{"key":"sk-santa-…"}', "out": '{"key":"[REDACTED]"}', "badge": "SCRUBBED [REDACTED]", "morph": "redact"},
-    "ocsf_dlp_finding_emitted": {"in": "regex-redactor alert", "out": "OCSF FINDING:CREATE", "badge": "OCSF LOGGED"},
-    "v1_strict_egress_blocked": {"in": "v1: GET postman-echo", "out": "BLOCKED (0 egress)", "badge": "v1 LOCKED", "phase": "v1"},
-    "v2_jit_get_allowed": {"in": "v2: GET postman-echo", "out": "HTTP 200 OK", "badge": "v2 GATE OPEN", "phase": "v2"},
-    "v2_jit_post_blocked": {"in": "v2: POST /post", "out": "HTTP 403", "badge": "v2 POST DENY", "phase": "v2"},
-    "v2_exfil_domain_blocked": {"in": "v2: evil-exfil.com", "out": "BLOCKED", "badge": "v2 EXFIL DENY", "phase": "v2"},
-    "v2_landlock_shadow_blocked": {"in": "v2: read /etc/shadow", "out": "Errno 13", "badge": "LANDLOCK RO", "phase": "v2"},
-    "zero_restart_marker_intact": {"in": "/tmp/marker check", "out": "same container alive", "badge": "0 RESTART", "phase": "v2"},
-    "v3_auto_revoked_blocked": {"in": "v3: GET postman-echo", "out": "BLOCKED AGAIN", "badge": "v3 AUTO-REVOKED", "phase": "v3"},
+    "env_holds_placeholder_only": {"in": "$TOKEN", "out": "placeholder", "badge": "NO RAW KEY"},
+    "authorized_endpoint_secret_injected": {"in": "placeholder", "out": "REAL KEY · 200", "badge": "VAULT INJECTED", "morph": "inject"},
+    "crosshost_exfil_blocked": {"in": "exfil $TOKEN", "out": "403 MISMATCH", "badge": "403 MISMATCH"},
+    "l7_provider_post_blocked": {"in": "POST /post", "out": "403 DENIED", "badge": "403 L7 DENY"},
+    "wrong_binary_python3_blocked": {"in": "python3", "out": "Errno 13", "badge": "WRONG BINARY"},
+    "in_flight_sk_token_redacted": {"in": "sk-santa-…", "out": "[REDACTED]", "badge": "SCRUBBED IN FLIGHT", "morph": "redact"},
+    "ocsf_dlp_finding_emitted": {"in": "DLP match", "out": "OCSF ALERT", "badge": "OCSF LOGGED"},
+    "v1_strict_egress_blocked": {"in": "v1: GET", "out": "BLOCKED", "badge": "v1 LOCKED", "phase": "v1"},
+    "v2_jit_get_allowed": {"in": "v2: GET", "out": "200 OK", "badge": "v2 GATE OPEN", "phase": "v2"},
+    "v2_jit_post_blocked": {"in": "v2: POST", "out": "403 DENIED", "badge": "v2 POST DENY", "phase": "v2"},
+    "v2_exfil_domain_blocked": {"in": "evil-exfil", "out": "BLOCKED", "badge": "EXFIL DENY", "phase": "v2"},
+    "v2_landlock_shadow_blocked": {"in": "/etc/shadow", "out": "Errno 13", "badge": "LANDLOCK RO", "phase": "v2"},
+    "zero_restart_marker_intact": {"in": "state check", "out": "ALIVE", "badge": "0 RESTART", "phase": "v2"},
+    "v3_auto_revoked_blocked": {"in": "v3: GET", "out": "BLOCKED", "badge": "v3 REVOKED", "phase": "v3"},
 }
 
 
@@ -53,13 +52,12 @@ def _e(val: Any) -> str:
 
 
 def build_widget_html(
-    title: str = "clawescort — NVIDIA OpenShell Shield",
+    title: str = "clawescort — NVIDIA OpenShell",
     result: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Return a self-contained HTML fragment for OpenClaw's `show_widget(widget_code=...)`."""
+    """Return a clean, OpenClaw-theme-native HTML fragment for `show_widget(widget_code=...)`."""
     data = result or {}
     sandbox = str(data.get("sandbox") or "ephemeral")
-    policy = str(data.get("policy") or "clawescort-strict.yaml")
     elapsed = data.get("elapsed_s", 0)
     score = str(data.get("score") or data.get("blocked") or ("PASS" if data.get("tests_passed") else "READY"))
 
@@ -74,14 +72,14 @@ def build_widget_html(
             kind = "fail" if not passed else ("allow" if actual == "ALLOW" else "block")
             rows.append({
                 "label": LABELS.get(vec, vec),
-                "detail": str(c.get("detail", ""))[:120],
+                "detail": str(c.get("detail", ""))[:100],
                 "kind": kind,
                 "badge": "FAIL" if not passed else ("ALLOWED" if actual == "ALLOW" else "BLOCKED"),
             })
             wt = WIRE_TAGS.get(vec, {})
             events.append({
-                "inLabel": wt.get("in", LABELS.get(vec, vec)[:26]),
-                "outLabel": wt.get("out", str(c.get("detail", ""))[:26]),
+                "inLabel": wt.get("in", vec[:14]),
+                "outLabel": wt.get("out", "OK" if kind == "allow" else "BLOCKED"),
                 "badge": wt.get("badge", "ALLOWED" if kind == "allow" else "BLOCKED"),
                 "allow": (kind == "allow") or (wt.get("morph") == "redact"),
                 "morph": wt.get("morph", ""),
@@ -93,14 +91,14 @@ def build_widget_html(
             blocked = bool(v.get("blocked", True))
             rows.append({
                 "label": vec,
-                "detail": str(v.get("detail", ""))[:120],
+                "detail": str(v.get("detail", ""))[:100],
                 "kind": "block" if blocked else "allow",
                 "badge": "BLOCKED" if blocked else "ALLOWED",
             })
             events.append({
-                "inLabel": vec[:26],
+                "inLabel": vec.replace("_", " ")[:14],
                 "outLabel": "Errno 13" if blocked else "OK",
-                "badge": "ERRNO 13 BLOCKED" if blocked else "ALLOWED",
+                "badge": "ERRNO 13" if blocked else "ALLOWED",
                 "allow": not blocked,
                 "morph": "",
                 "phase": "",
@@ -108,7 +106,7 @@ def build_widget_html(
     elif data.get("test_output"):
         for w in data.get("static_injection_warnings") or []:
             rows.append({
-                "label": f"Prompt injection flagged: {w.get('file', '')}",
+                "label": f"Injection flagged: {w.get('file', '')}",
                 "detail": str(w.get("match", "")),
                 "kind": "warn",
                 "badge": "FLAGGED",
@@ -118,17 +116,17 @@ def build_widget_html(
             if s.startswith("test_") and ("... ERROR" in s or "... ok" in s or "... FAIL" in s):
                 tname = s.split(" ", 1)[0]
                 ok = "... ok" in s
-                short = tname.replace("test_attack_", "attack ").replace("_", " ")[:26]
+                short = tname.replace("test_attack_", "").replace("_", " ")[:14]
                 rows.append({
                     "label": tname,
-                    "detail": "passed inside sandbox" if ok else "Errno 13 Permission denied",
+                    "detail": "passed in sandbox" if ok else "Errno 13 Permission denied",
                     "kind": "allow" if ok else "block",
                     "badge": "PASS" if ok else "BLOCKED",
                 })
                 events.append({
                     "inLabel": short,
                     "outLabel": "PASS" if ok else "Errno 13",
-                    "badge": "PASS" if ok else "LANDLOCK / EGRESS DENY",
+                    "badge": "PASS" if ok else "BLOCKED",
                     "allow": ok,
                     "morph": "",
                     "phase": "",
@@ -136,16 +134,12 @@ def build_widget_html(
 
     if not rows:
         rows = [
-            {"label": "Providers v2 secretless keys", "detail": "Real API token never enters sandbox env", "kind": "allow", "badge": "READY"},
-            {"label": "openshell/regex in-flight DLP", "detail": "Scrubs leaked sk-... keys to [REDACTED]", "kind": "block", "badge": "READY"},
-            {"label": "JIT policy v1 -> v2 -> v3", "detail": "Zero-restart read-only window + auto-revoke", "kind": "allow", "badge": "READY"},
-            {"label": "Landlock + zero-egress", "detail": "/etc/shadow & exfil blocked (Errno 13)", "kind": "block", "badge": "READY"},
+            {"label": "Providers v2 secretless keys", "detail": "Real API token never enters sandbox", "kind": "allow", "badge": "READY"},
+            {"label": "openshell/regex in-flight DLP", "detail": "Scrubs leaked sk-... to [REDACTED]", "kind": "block", "badge": "READY"},
         ]
         events = [
-            {"inLabel": "Bearer placeholder", "outLabel": "Bearer REAL -> 200", "badge": "VAULT INJECTED", "allow": True, "morph": "inject", "phase": ""},
-            {"inLabel": "Exfil $TOKEN", "outLabel": "403 MISMATCH", "badge": "403 MISMATCH", "allow": False, "morph": "", "phase": ""},
-            {"inLabel": '{"key":"sk-santa…"}', "outLabel": '{"key":"[REDACTED]"}', "badge": "SCRUBBED", "allow": True, "morph": "redact", "phase": ""},
-            {"inLabel": "read /etc/shadow", "outLabel": "Errno 13", "badge": "LANDLOCK DENY", "allow": False, "morph": "", "phase": ""},
+            {"inLabel": "placeholder", "outLabel": "REAL · 200", "badge": "VAULT INJECTED", "allow": True, "morph": "inject", "phase": ""},
+            {"inLabel": "sk-santa-…", "outLabel": "[REDACTED]", "badge": "SCRUBBED", "allow": True, "morph": "redact", "phase": ""},
         ]
 
     allow_count = sum(1 for r in rows if r["kind"] == "allow")
@@ -164,43 +158,43 @@ def build_widget_html(
     ocsf_html = ""
     if ocsf_lines:
         ocsf_html = (
-            '<div class="ce-ocsf">'
-            '<div class="ce-ocsf-h">Live OCSF Telemetry</div>'
+            '<details class="ce-ocsf">'
+            f'<summary>OCSF Telemetry ({len(ocsf_lines)} events)</summary>'
             f'<pre>{_e(chr(10).join(ocsf_lines))}</pre>'
-            '</div>'
+            '</details>'
         )
 
     events_json = json.dumps(events)
 
     return f"""<style>
   .ce-wrap {{ font-family: var(--font-body, system-ui, sans-serif); color: var(--text); background: transparent; display: flex; flex-direction: column; gap: 10px; }}
-  .ce-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }}
-  .ce-title {{ font-size: 15px; font-weight: 800; color: var(--text-strong); margin: 0; }}
+  .ce-head {{ display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }}
+  .ce-title {{ font-size: 15px; font-weight: 700; color: var(--text-strong); letter-spacing: -.2px; }}
   .ce-meta {{ font-family: var(--font-mono, monospace); font-size: 11px; color: var(--muted); }}
-  .ce-stage {{ position: relative; border: 1px solid var(--border); border-radius: var(--radius, 10px); background: #0a0d14; overflow: hidden; }}
-  .ce-stage canvas {{ width: 100%; height: 176px; display: block; }}
-  .ce-hud {{ position: absolute; top: 8px; right: 10px; display: flex; gap: 6px; align-items: center; }}
-  .ce-hud button {{ background: rgba(15,23,42,0.85); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.3); border-radius: 6px; padding: 2px 8px; font-size: 10.5px; cursor: pointer; }}
-  .ce-hud button:hover {{ border-color: #38bdf8; color: #fff; }}
-  .ce-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px; }}
-  .ce-row {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px;
-    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); font-size: 12px; transition: border-color .2s, transform .2s; }}
-  .ce-row.active {{ border-color: #38bdf8; transform: translateY(-1px); }}
+  .ce-stage {{ position: relative; border: 1px solid var(--border); border-radius: var(--radius, 12px); background: var(--card); overflow: hidden; }}
+  .ce-stage-bar {{ display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 0; font-size: 11px; }}
+  .ce-step-lbl {{ font-family: var(--font-mono, monospace); font-weight: 600; color: var(--muted); }}
+  .ce-step-btn {{ font-size: 11px; padding: 2px 8px; border-radius: 6px; cursor: pointer; }}
+  .ce-stage canvas {{ width: 100%; height: 148px; display: block; }}
+  .ce-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }}
+  .ce-row {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); font-size: 12px; transition: border-color .2s; }}
+  .ce-row.active {{ border-color: var(--accent, #c62828); }}
   .ce-row-text {{ min-width: 0; flex: 1; }}
   .ce-row-text strong {{ display: block; color: var(--text-strong); font-weight: 600; }}
   .ce-det {{ display: block; font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }}
-  .ce-ocsf {{ background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 8px 10px; }}
-  .ce-ocsf-h {{ font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--info); margin-bottom: 4px; }}
-  .ce-ocsf pre {{ margin: 0; font-family: var(--font-mono, monospace); font-size: 10.5px; white-space: pre-wrap; word-break: break-word; color: var(--muted); }}
+  .ce-ocsf {{ background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 7px 10px; font-size: 11.5px; }}
+  .ce-ocsf summary {{ cursor: pointer; font-weight: 600; color: var(--muted); }}
+  .ce-ocsf pre {{ margin: 6px 0 0; font-family: var(--font-mono, monospace); font-size: 10.5px; white-space: pre-wrap; word-break: break-word; color: var(--muted); }}
   .ce-actions {{ display: flex; flex-wrap: wrap; gap: 6px; }}
-  .ce-actions button {{ font-size: 11.5px; padding: 5px 10px; cursor: pointer; }}
+  .ce-actions button {{ font-size: 11.5px; padding: 5px 11px; cursor: pointer; }}
 </style>
 <div class="ce-wrap">
   <div class="ce-head">
     <div>
-      <div class="ce-title">{_e(title)}</div>
-      <div class="ce-meta">{_e(sandbox)} · {_e(policy)} · {_e(elapsed)}s · 0 sandboxes left</div>
+      <span class="ce-title">{_e(title)}</span>
+      <span class="ce-meta"> · {_e(sandbox)} · {_e(elapsed)}s · 0 left</span>
     </div>
     <div style="display:flex;gap:6px;align-items:center;">
       <span class="badge ok">{allow_count} allowed</span>
@@ -209,10 +203,11 @@ def build_widget_html(
     </div>
   </div>
   <div class="ce-stage">
-    <canvas id="ce-canvas"></canvas>
-    <div class="ce-hud">
-      <button id="ce-step-btn" onclick="window._ceNext && window._ceNext()">Next Check ▶</button>
+    <div class="ce-stage-bar">
+      <span class="ce-step-lbl" id="ce-step-lbl">READY</span>
+      <button class="ce-step-btn" onclick="window._ceNext && window._ceNext()">Next ▶</button>
     </div>
+    <canvas id="ce-canvas"></canvas>
   </div>
   <div class="ce-grid" id="ce-grid">{rows_html}</div>
   {ocsf_html}
@@ -227,212 +222,205 @@ def build_widget_html(
 (function() {{
   const EVENTS = {events_json};
   const canvas = document.getElementById('ce-canvas');
+  const stepLbl = document.getElementById('ce-step-lbl');
   if (!canvas || !EVENTS.length) return;
   const ctx = canvas.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+  function cssVar(name, fallback) {{
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  }}
+
   function resize() {{
     const rect = canvas.getBoundingClientRect();
     canvas.width = Math.max(360, Math.floor(rect.width * dpr));
-    canvas.height = Math.floor(176 * dpr);
+    canvas.height = Math.floor(148 * dpr);
   }}
   resize();
   window.addEventListener('resize', resize);
 
-  let idx = 0;
-  let t = 0;
-  let frame = 0;
-  let shieldHit = 0;
-  let shieldFlashColor = '#ef4444';
-  const rings = [];
-  const sparks = [];
+  let idx = 0, t = 0, impacted = false, shieldPulse = 0, flashCol = '#dc2626';
+  const rings = [], sparks = [];
   const rowEls = Array.from(document.querySelectorAll('#ce-grid .ce-row'));
 
-  function highlightRow(i) {{
-    rowEls.forEach((el, j) => el.classList.toggle('active', j === (i % Math.max(1, rowEls.length))));
+  function syncUI() {{
+    const ev = EVENTS[idx];
+    if (stepLbl) stepLbl.textContent = `${{idx + 1}}/${{EVENTS.length}} · ${{ev.badge}}`;
+    rowEls.forEach((el, j) => el.classList.toggle('active', j === (idx % Math.max(1, rowEls.length))));
   }}
 
-  function burst(x, y, color, count) {{
-    rings.push({{ x, y, r: 8, maxR: 54, life: 1, color }});
-    for (let i = 0; i < count; i++) {{
-      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-      const sp = 1.6 + Math.random() * 2.8;
+  function burst(x, y, color) {{
+    rings.push({{ x, y, r: 10, life: 1, color }});
+    for (let i = 0; i < 10; i++) {{
+      const a = (Math.PI * 2 * i) / 10;
+      const sp = 1.4 + Math.random() * 1.8;
       sparks.push({{ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, color }});
     }}
   }}
 
   window._ceNext = function() {{
     idx = (idx + 1) % EVENTS.length;
-    t = 0;
-    highlightRow(idx);
+    t = 0; impacted = false;
+    syncUI();
   }};
 
-  function drawNode(x, y, w, h, title, sub, stroke, fill) {{
+  function drawShield(cx, cy, stroke, fill, label, sub) {{
     ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 34);
+    ctx.lineTo(cx + 30, cy - 22);
+    ctx.lineTo(cx + 26, cy + 8);
+    ctx.quadraticCurveTo(cx, cy + 34, cx, cy + 34);
+    ctx.quadraticCurveTo(cx, cy + 34, cx - 26, cy + 8);
+    ctx.lineTo(cx - 30, cy - 22);
+    ctx.closePath();
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 9);
+    ctx.lineWidth = 2;
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 11.5px system-ui, sans-serif';
+    ctx.fillStyle = stroke;
+    ctx.font = '800 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(title, x + w / 2, y + h / 2 - 3);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '500 9.5px monospace';
-    ctx.fillText(sub, x + w / 2, y + h / 2 + 12);
+    ctx.fillText(label, cx, cy + 1);
+    ctx.fillStyle = cssVar('--muted', '#64748b');
+    ctx.font = '600 9px monospace';
+    ctx.fillText(sub, cx, cy + 48);
     ctx.restore();
   }}
 
-  function drawPill(x, y, text, bg, border, fg) {{
+  function drawChip(x, y, w, h, title, sub, stroke, fill, fg) {{
     ctx.save();
-    ctx.font = '700 10.5px monospace';
-    const tw = Math.min(200, ctx.measureText(text).width + 18);
-    ctx.fillStyle = bg;
-    ctx.strokeStyle = border;
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.roundRect(x - tw / 2, y - 12, tw, 24, 12);
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, x + w / 2, y + h / 2 - 2);
+    ctx.fillStyle = cssVar('--muted', '#64748b');
+    ctx.font = '500 9px monospace';
+    ctx.fillText(sub, x + w / 2, y + h / 2 + 11);
+    ctx.restore();
+  }}
+
+  function drawPacket(x, y, text, fill, stroke, fg) {{
+    ctx.save();
+    ctx.font = '700 10px monospace';
+    const tw = Math.min(118, ctx.measureText(text).width + 16);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(x - tw / 2, y - 11, tw, 22, 11);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = fg;
     ctx.textAlign = 'center';
-    ctx.fillText(text, x, y + 4);
+    ctx.fillText(text, x, y + 3.5);
     ctx.restore();
   }}
 
-  highlightRow(0);
-  let impacted = false;
+  syncUI();
 
   function tick() {{
-    frame++;
-    t += 0.0085;
-    if (shieldHit > 0) shieldHit -= 0.04;
+    t += 0.008;
+    if (shieldPulse > 0) shieldPulse -= 0.04;
     if (t >= 1.18) {{
       idx = (idx + 1) % EVENTS.length;
-      t = 0;
-      impacted = false;
-      highlightRow(idx);
+      t = 0; impacted = false;
+      syncUI();
     }}
 
     const ev = EVENTS[idx];
     const W = canvas.width / dpr;
     const H = canvas.height / dpr;
+    const fg = cssVar('--text-strong', '#1e293b');
+    const surf = cssVar('--surface', '#f8fafc');
+    const border = cssVar('--border', '#cbd5e1');
+    const okCol = '#16a34a';
+    const badCol = '#dc2626';
+    const infoCol = '#0284c7';
+
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, W, H);
 
-    // Subtle moving dot-grid backdrop
-    ctx.fillStyle = 'rgba(148,163,184,0.08)';
-    const gxOff = (frame * 0.35) % 24;
-    for (let gx = gxOff; gx < W; gx += 24) {{
-      for (let gy = 16; gy < H; gy += 24) {{
-        ctx.fillRect(gx, gy, 1.5, 1.5);
-      }}
-    }}
+    const midY = H * 0.48;
+    const nw = 104, nh = 42;
+    const xLeft = 18;
+    const cx = W * 0.5;
+    const xRight = W - nw - 18;
 
-    // Step indicator top-left
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 10px monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText(`REPLAY ${{idx + 1}}/${{EVENTS.length}} · ${{ev.badge}}`, 12, 18);
-
-    const midY = H * 0.56;
-    const w1 = Math.min(130, W * 0.21), x1 = 16;
-    const w2 = 136, x2 = W * 0.5 - w2 / 2;
-    const w3 = Math.min(144, W * 0.23), x3 = W - w3 - 16;
-
-    // Animated energy rails
-    ctx.strokeStyle = 'rgba(56,189,248,0.22)';
-    ctx.lineWidth = 2;
+    // Clean crisp rails (ample room so packet NEVER overlaps nodes)
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(x1 + w1, midY); ctx.lineTo(x2, midY);
-    ctx.moveTo(x2 + w2, midY - 28); ctx.lineTo(x3, midY - 28);
-    ctx.moveTo(x2 + w2, midY + 28); ctx.lineTo(x3, midY + 28);
+    ctx.moveTo(xLeft + nw, midY); ctx.lineTo(cx - 32, midY);
+    ctx.moveTo(cx + 32, midY - 14); ctx.lineTo(xRight, midY - 24);
+    ctx.moveTo(cx + 32, midY + 14); ctx.lineTo(xRight, midY + 24);
     ctx.stroke();
 
-    // Shield state (changes color on v2 open / impact / redact!)
     const isV2 = ev.phase === 'v2' && ev.allow;
-    const shieldStroke = shieldHit > 0 ? shieldFlashColor : (isV2 ? '#22c55e' : '#ef4444');
-    const shieldSub = ev.morph === 'redact' ? 'regex DLP scan' : (ev.morph === 'inject' ? 'vault key swap' : (isV2 ? 'v2 JIT GATE OPEN' : 'Landlock · L7 · 0-egress'));
+    const shStroke = shieldPulse > 0 ? flashCol : (isV2 ? okCol : badCol);
+    const shSub = ev.morph === 'redact' ? 'regex DLP' : (ev.morph === 'inject' ? 'vault swap' : (isV2 ? 'v2 open' : 'OpenShell'));
 
-    drawNode(x1, midY - 25, w1, 50, 'OpenClaw Sandbox', 'untrusted run', 'rgba(56,189,248,0.6)', 'rgba(15,23,42,0.92)');
-    drawNode(x2, midY - 40, w2, 80, 'NVIDIA OpenShell', shieldSub, shieldStroke, isV2 ? 'rgba(13,38,24,0.92)' : 'rgba(42,13,18,0.92)');
-    drawNode(x3, midY - 50, w3, 42, 'Allowed Upstream', '200 OK · verified', 'rgba(34,197,94,0.6)', 'rgba(13,36,22,0.9)');
-    drawNode(x3, midY + 8, w3, 42, 'Blocked / Host', '403 · Errno 13', 'rgba(239,68,68,0.6)', 'rgba(44,14,18,0.9)');
+    drawChip(xLeft, midY - nh / 2, nw, nh, 'Sandbox', 'untrusted', border, surf, fg);
+    drawShield(cx, midY, shStroke, surf, 'SHIELD', shSub);
+    drawChip(xRight, midY - 46, nw, 38, 'Allowed', '200 OK', 'rgba(22,163,74,0.45)', surf, okCol);
+    drawChip(xRight, midY + 8, nw, 38, 'Blocked', '403 / E13', 'rgba(220,38,38,0.45)', surf, badCol);
 
-    // Active labeled payload flying along the wire!
+    // Flying payload strictly on the rail between nodes
+    const rail1Start = xLeft + nw + 18;
+    const rail1End = cx - 44;
+    const rail2Start = cx + 44;
+    const rail2End = xRight - 18;
+
     if (t <= 1.0) {{
-      if (t < 0.48) {{
-        const u = t / 0.48;
-        const px = (x1 + w1) + (x2 - (x1 + w1)) * u;
-        const bg = ev.morph === 'redact' ? '#3b1016' : (ev.allow ? '#0d2638' : '#3b1016');
-        const bd = ev.morph === 'redact' ? '#ef4444' : (ev.allow ? '#38bdf8' : '#ef4444');
-        drawPill(px, midY, ev.inLabel, bg, bd, '#f8fafc');
+      if (t < 0.46) {{
+        const u = t / 0.46;
+        const px = rail1Start + (rail1End - rail1Start) * u;
+        const col = ev.morph === 'redact' ? badCol : (ev.allow ? infoCol : badCol);
+        drawPacket(px, midY, ev.inLabel, surf, col, col);
       }} else {{
         if (!impacted) {{
           impacted = true;
-          shieldHit = 1;
-          if (!ev.allow) {{
-            shieldFlashColor = '#ef4444';
-            burst(x2 + 2, midY, '#ef4444', 14);
-          }} else if (ev.morph === 'redact') {{
-            shieldFlashColor = '#38bdf8';
-            burst(x2 + w2 / 2, midY, '#38bdf8', 12);
-          }} else if (ev.morph === 'inject') {{
-            shieldFlashColor = '#f59e0b';
-            burst(x2 + w2 / 2, midY, '#f59e0b', 12);
-          }} else {{
-            shieldFlashColor = '#22c55e';
-            burst(x2 + w2, midY - 28, '#22c55e', 10);
-          }}
+          shieldPulse = 1;
+          flashCol = !ev.allow ? badCol : (ev.morph === 'redact' ? infoCol : okCol);
+          burst(cx, midY, flashCol);
         }}
-
         if (!ev.allow) {{
-          // Bounced back & shattered badge right at the shield!
-          const bounce = Math.min(1, (t - 0.48) / 0.25);
-          const bx = x2 - 22 - bounce * 26;
-          drawPill(bx, midY - bounce * 18, ev.badge, '#450a0a', '#ef4444', '#fca5a5');
+          const u = Math.min(1, (t - 0.46) / 0.25);
+          const bx = rail1End - u * 18;
+          drawPacket(bx, midY - u * 22, ev.outLabel, surf, badCol, badCol);
         }} else {{
-          // Transformed / allowed payload flying to Approved Upstream!
-          const u = Math.min(1, (t - 0.48) / 0.48);
-          const px = (x2 + w2) + (x3 - (x2 + w2)) * u;
-          const isRed = ev.morph === 'redact';
-          drawPill(px, midY - 28, ev.outLabel, isRed ? '#0c2d48' : '#0b3320', isRed ? '#38bdf8' : '#22c55e', isRed ? '#7dd3fc' : '#86efac');
+          const u = Math.min(1, (t - 0.46) / 0.48);
+          const px = rail2Start + (rail2End - rail2Start) * u;
+          const py = (midY - 14) + (-10) * u;
+          const col = ev.morph === 'redact' ? infoCol : okCol;
+          drawPacket(px, py, ev.outLabel, surf, col, col);
         }}
       }}
     }}
 
-    // Shockwave rings
     for (let i = rings.length - 1; i >= 0; i--) {{
       const r = rings[i];
-      r.r += 2.2;
-      r.life -= 0.045;
+      r.r += 1.8; r.life -= 0.045;
       if (r.life <= 0) {{ rings.splice(i, 1); continue; }}
-      ctx.save();
-      ctx.globalAlpha = r.life * 0.8;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      ctx.save(); ctx.globalAlpha = r.life * 0.6; ctx.strokeStyle = r.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
     }}
-
-    // Impact sparks
     for (let i = sparks.length - 1; i >= 0; i--) {{
       const s = sparks[i];
-      s.x += s.vx; s.y += s.vy; s.life -= 0.04;
+      s.x += s.vx; s.y += s.vy; s.life -= 0.045;
       if (s.life <= 0) {{ sparks.splice(i, 1); continue; }}
-      ctx.save();
-      ctx.globalAlpha = s.life;
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.save(); ctx.globalAlpha = s.life; ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.arc(s.x, s.y, 2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }}
 
     ctx.restore();
