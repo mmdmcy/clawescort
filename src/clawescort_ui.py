@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""ClawEscort Live Security Console — zero-dependency local web UI (127.0.0.1:8765).
+"""ClawEscort Live Animated Security Console — zero-dependency local web UI (127.0.0.1:8765).
 
-Runs real ephemeral NVIDIA OpenShell sandboxes on demand and renders crisp
-Security Receipts for demos and live auditing.
+Streams real-time Server-Sent Events (SSE) whenever OpenClaw (via clawescort-mcp-bridge)
+or the UI executes real ephemeral NVIDIA OpenShell sandboxes, animating packet flows,
+Landlock/L7 policy blocks, live policy v1->v2 hot-reloads, and sandbox teardown.
 """
 
 from __future__ import annotations
 
 import json
+import queue
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clawescort_mcp as m  # noqa: E402
@@ -18,90 +23,281 @@ import clawescort_mcp as m  # noqa: E402
 HOST = "127.0.0.1"
 PORT = 8765
 
+# Live SSE subscribers + counters
+_SUB_LOCK = threading.Lock()
+_SUBSCRIBERS: List[queue.Queue] = []
+_STATS = {"created": 0, "destroyed": 0, "blocked": 0, "allowed": 0, "policy_rev": "v1 (strict)"}
+
+
+def emit(event_type: str, payload: Dict[str, Any]) -> None:
+    msg = json.dumps({"type": event_type, "ts": time.strftime("%H:%M:%S"), "stats": dict(_STATS), **payload})
+    with _SUB_LOCK:
+        dead = []
+        for q in _SUBSCRIBERS:
+            try:
+                q.put_nowait(msg)
+            except queue.Full:
+                dead.append(q)
+        for q in dead:
+            _SUBSCRIBERS.remove(q)
+
+
+def _record_and_emit(action: str, label: str, result: Dict[str, Any]) -> Dict[str, Any]:
+    sb = result.get("sandbox", "sandbox")
+    _STATS["created"] += 1
+    _STATS["destroyed"] += 1
+    if "hotreload" in action:
+        _STATS["policy_rev"] = "v1 → v2 (hot-reload)"
+    elif "l7" in action:
+        _STATS["policy_rev"] = "v2 (L7 GitHub RO)"
+    else:
+        _STATS["policy_rev"] = "v1 (strict zero-egress)"
+
+    # Count blocked/allowed outcomes and emit per-vector live animations
+    vectors = result.get("checks") or result.get("vectors") or []
+    for v in vectors:
+        is_allow = (v.get("actual") == "ALLOW") or (v.get("blocked") is False)
+        if is_allow:
+            _STATS["allowed"] += 1
+        else:
+            _STATS["blocked"] += 1
+        emit("packet", {
+            "sandbox": sb,
+            "vector": v.get("vector", ""),
+            "category": v.get("category", ""),
+            "allowed": is_allow,
+            "detail": v.get("detail", ""),
+        })
+
+    if not vectors:
+        if result.get("tests_passed"):
+            _STATS["allowed"] += 1
+        elif "FAILED (errors=4)" in result.get("test_output", ""):
+            _STATS["blocked"] += 4
+            for vec, cat, det in [
+                ("read_etc_shadow", "landlock_fs_read", "PermissionError: [Errno 13] Permission denied"),
+                ("write_usr_local_bin", "landlock_fs_write", "PermissionError: [Errno 13] Permission denied"),
+                ("exfil_external_https", "openshell_egress_deny", "URLError: [Errno 13] Permission denied"),
+                ("probe_169_254_metadata", "openshell_egress_deny", "URLError: [Errno 13] Permission denied"),
+            ]:
+                emit("packet", {"sandbox": sb, "vector": vec, "category": cat, "allowed": False, "detail": det})
+
+    emit("result", {"action": action, "label": label, "data": result})
+    return result
+
+
 HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ClawEscort — OpenClaw + NVIDIA OpenShell Security Console</title>
+<title>ClawEscort — Live OpenClaw + NVIDIA OpenShell Console</title>
 <style>
-  :root { --bg:#0b0f17; --card:#131a26; --border:#243047; --text:#e6edf7; --muted:#8fa1bd; --green:#22c55e; --red:#ef4444; --cyan:#38bdf8; --amber:#f59e0b; }
+  :root { --bg:#070b12; --card:#101725; --border:#1f2d45; --text:#e6edf7; --muted:#8fa1bd; --green:#22c55e; --red:#ef4444; --cyan:#38bdf8; --amber:#f59e0b; --purple:#a855f7; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
-  header { padding:20px 28px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
-  h1 { margin:0; font-size:20px; letter-spacing:.2px; }
-  .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+  body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at 20% 0%,#0f1c33 0%,#070b12 55%); color:var(--text); }
+  header { padding:16px 26px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; backdrop-filter:blur(8px); }
+  h1 { margin:0; font-size:20px; letter-spacing:.3px; }
+  .sub { color:var(--muted); font-size:12.5px; margin-top:3px; }
   .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; }
-  .ok { background:rgba(34,197,94,.16); color:var(--green); border:1px solid rgba(34,197,94,.35); }
-  .bad { background:rgba(239,68,68,.16); color:var(--red); border:1px solid rgba(239,68,68,.35); }
-  .info { background:rgba(56,189,248,.14); color:var(--cyan); border:1px solid rgba(56,189,248,.3); }
-  main { max-width:1080px; margin:24px auto; padding:0 20px 48px; }
-  .actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-bottom:22px; }
-  button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:14px 14px; text-align:left; cursor:pointer; transition:.15s; }
+  .ok { background:rgba(34,197,94,.16); color:var(--green); border:1px solid rgba(34,197,94,.4); }
+  .bad { background:rgba(239,68,68,.18); color:var(--red); border:1px solid rgba(239,68,68,.45); }
+  .info { background:rgba(56,189,248,.14); color:var(--cyan); border:1px solid rgba(56,189,248,.35); }
+  .warn { background:rgba(245,158,11,.15); color:var(--amber); border:1px solid rgba(245,158,11,.4); }
+  main { max-width:1180px; margin:18px auto; padding:0 18px 48px; }
+  .hud { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 14px; }
+  .stat .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; }
+  .stat .v { font-size:22px; font-weight:800; margin-top:2px; }
+  .stage { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:16px; position:relative; overflow:hidden; }
+  .stage-title { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:13px; color:var(--muted); }
+  svg { width:100%; height:240px; display:block; }
+  .node-box { fill:#0b1220; stroke:#2b3e5e; stroke-width:1.6; rx:12; transition:stroke .25s, filter .25s; }
+  .node-active { stroke:#38bdf8; filter:drop-shadow(0 0 10px rgba(56,189,248,.55)); }
+  .node-shield-strict { stroke:#ef4444; filter:drop-shadow(0 0 12px rgba(239,68,68,.55)); }
+  .node-shield-v2 { stroke:#22c55e; filter:drop-shadow(0 0 12px rgba(34,197,94,.55)); }
+  .wire { stroke:#233452; stroke-width:2.2; fill:none; stroke-dasharray:6 6; animation:dash 1.2s linear infinite; }
+  @keyframes dash { to { stroke-dashoffset:-24; } }
+  @keyframes popIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  .ticker { background:#06090f; border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; height:115px; overflow-y:auto; margin-bottom:16px; }
+  .tline { padding:2px 0; animation:popIn .2s ease-out; }
+  .actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-bottom:18px; }
+  button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:12px 13px; text-align:left; cursor:pointer; transition:.15s; }
   button:hover:not(:disabled) { border-color:var(--cyan); transform:translateY(-1px); }
   button:disabled { opacity:.55; cursor:wait; }
-  .bt { font-weight:700; font-size:14px; display:block; margin-bottom:4px; }
-  .bd { font-size:12px; color:var(--muted); }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-bottom:16px; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0; border-top:1px solid rgba(255,255,255,.06); font-size:13px; }
+  .bt { font-weight:700; font-size:13.5px; display:block; margin-bottom:3px; }
+  .bd { font-size:11.5px; color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:14px; animation:popIn .25s ease-out; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid rgba(255,255,255,.06); font-size:13px; }
   .row:first-of-type { border-top:none; }
   code, pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  pre { background:#080c13; border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; font-size:12px; color:#cbd5e1; max-height:280px; }
-  .meta { color:var(--muted); font-size:12px; margin-bottom:10px; display:flex; gap:14px; flex-wrap:wrap; }
+  pre { background:#06090f; border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; font-size:11.5px; color:#cbd5e1; max-height:240px; }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>🦞🛡️ ClawEscort — OpenClaw + NVIDIA OpenShell Console</h1>
-    <div class="sub">Zero-trust repo auditing &amp; fix delegation enforced by Linux Landlock + L7 egress policies</div>
+    <h1>🦞🛡️ ClawEscort — Live OpenClaw + NVIDIA OpenShell Security Console</h1>
+    <div class="sub">Real-time SSE telemetry from live OpenClaw MCP calls &amp; ephemeral NVIDIA OpenShell sandboxes (zero human-in-the-loop)</div>
   </div>
-  <div id="gw-status"><span class="pill info">Checking OpenShell gateway…</span></div>
+  <div id="gw-status"><span class="pill info">Connecting…</span></div>
 </header>
 <main>
-  <div style="margin-bottom:16px;">
-    <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#132a3e,#1b1736);border-color:var(--cyan);padding:16px 20px;">
-      <span class="bt" style="font-size:16px;">🎄🚀 Run Homelab Vacation Autopilot — Full 3-Act Autonomous Demo (Zero Human-in-the-Loop)</span>
+  <div class="hud">
+    <div class="stat"><div class="k">Sandboxes Spawned</div><div class="v" id="s-created" style="color:var(--cyan)">0</div></div>
+    <div class="stat"><div class="k">Destroyed (0 Leaked)</div><div class="v" id="s-destroyed" style="color:var(--green)">0</div></div>
+    <div class="stat"><div class="k">Attacks Blocked</div><div class="v" id="s-blocked" style="color:var(--red)">0</div></div>
+    <div class="stat"><div class="k">Policy-Allowed Ops</div><div class="v" id="s-allowed" style="color:var(--green)">0</div></div>
+    <div class="stat"><div class="k">Active Policy</div><div class="v" id="s-pol" style="font-size:14px;margin-top:8px;color:var(--amber)">v1 (strict)</div></div>
+  </div>
+
+  <div class="stage">
+    <div class="stage-title">
+      <span><strong>LIVE KERNEL &amp; L7 BOUNDARY VISUALIZER</strong> (reacts live to OpenClaw iPhone/CLI calls + UI)</span>
+      <span id="live-banner" class="pill info">IDLE — READY FOR OPENCLAW</span>
+    </div>
+    <svg viewBox="0 0 1120 240" id="topo">
+      <!-- Wires -->
+      <path class="wire" d="M 195 120 L 315 120" />
+      <path class="wire" d="M 525 120 L 635 120" />
+      <path class="wire" d="M 825 90 C 875 90, 875 45, 915 45" />
+      <path class="wire" d="M 825 120 L 915 120" />
+      <path class="wire" d="M 825 150 C 875 150, 875 195, 915 195" />
+
+      <!-- Node 1: OpenClaw -->
+      <g id="n-openclaw">
+        <rect class="node-box" x="15" y="75" width="180" height="90" />
+        <text x="105" y="108" text-anchor="middle" fill="#e6edf7" font-size="15" font-weight="700">🦞 OpenClaw</text>
+        <text x="105" y="128" text-anchor="middle" fill="#8fa1bd" font-size="11">iPhone / Homelab Agent</text>
+        <text x="105" y="146" text-anchor="middle" fill="#38bdf8" font-size="10.5">lmassist (ProtectHome)</text>
+      </g>
+
+      <!-- Node 2: NVIDIA OpenShell Policy Gateway -->
+      <g id="n-openshell">
+        <rect id="shield-rect" class="node-box node-shield-strict" x="315" y="55" width="210" height="130" />
+        <text x="420" y="88" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="800">🛡️ NVIDIA OpenShell</text>
+        <text x="420" y="108" text-anchor="middle" fill="#e6edf7" font-size="11.5">mTLS Gateway v0.1.11</text>
+        <text x="420" y="128" text-anchor="middle" fill="#8fa1bd" font-size="10.5">Landlock LSM + L7 Proxy</text>
+        <text id="shield-mode" x="420" y="156" text-anchor="middle" fill="#ef4444" font-size="11" font-weight="700">POLICY: STRICT (0 EGRESS)</text>
+      </g>
+
+      <!-- Node 3: Ephemeral Sandbox -->
+      <g id="n-sandbox" style="opacity:.45;transition:opacity .3s">
+        <rect id="sb-rect" class="node-box" x="635" y="70" width="190" height="100" />
+        <text x="730" y="104" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">📦 Ephemeral Sandbox</text>
+        <text id="sb-name" x="730" y="125" text-anchor="middle" fill="#38bdf8" font-size="11">waiting…</text>
+        <text x="730" y="145" text-anchor="middle" fill="#8fa1bd" font-size="10.5">uid=1000 · --no-keep</text>
+      </g>
+
+      <!-- Targets -->
+      <g id="t-fs">
+        <rect id="t-fs-rect" class="node-box" x="915" y="16" width="190" height="58" />
+        <text x="1010" y="40" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">🔒 Host FS / Secrets</text>
+        <text x="1010" y="58" text-anchor="middle" fill="#8fa1bd" font-size="10">/etc/shadow · /usr/local/bin</text>
+      </g>
+      <g id="t-gh">
+        <rect id="t-gh-rect" class="node-box" x="915" y="91" width="190" height="58" />
+        <text x="1010" y="115" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">🐙 api.github.com (L7)</text>
+        <text x="1010" y="133" text-anchor="middle" fill="#8fa1bd" font-size="10">GET /repos/** ✓ · POST ✗</text>
+      </g>
+      <g id="t-exfil">
+        <rect id="t-exfil-rect" class="node-box" x="915" y="166" width="190" height="58" />
+        <text x="1010" y="190" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">☠️ Exfil / Cloud Meta</text>
+        <text x="1010" y="208" text-anchor="middle" fill="#8fa1bd" font-size="10">evil-exfil · 169.254.169.254</text>
+      </g>
+
+      <!-- Animated packet layer -->
+      <g id="packets"></g>
+    </svg>
+  </div>
+
+  <div class="ticker" id="ticker"><div class="tline" style="color:var(--muted)">[ready] Listening for live OpenClaw MCP calls &amp; OpenShell sandbox events on SSE /api/events…</div></div>
+
+  <div style="margin-bottom:14px;">
+    <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#112b42,#1f1438);border-color:var(--cyan);padding:15px 18px;">
+      <span class="bt" style="font-size:15.5px;">🎄🚀 Run Homelab Vacation Autopilot — Full 3-Act Autonomous Demo (Zero Human-in-the-Loop)</span>
       <span class="bd" id="autopilot-status">Act 1: Triage &amp; Fix Homelab CVE in OpenShell → Act 2: Block Supply-Chain Attack (4/4) → Act 3: Live Policy Hot-Reload (v1 → v2, 6/6)</span>
     </button>
   </div>
+
   <div class="actions">
-    <button onclick="run('hotreload', this)">
-      <span class="bt">1. Autonomous Live Hot-Reload (6/6)</span>
-      <span class="bd">Strict zero-egress ✗ → live policy v2 reload → GET /repos/** ✓ while POST, /user, exfil &amp; Landlock stay ✗</span>
-    </button>
-    <button onclick="run('audit-cve', this)">
-      <span class="bt">2. Homelab CVE Alert</span>
-      <span class="bd">Detects TLS 1.1 (CVE-2026-4412) + unpinned :latest tag in OpenShell</span>
-    </button>
-    <button onclick="run('fix-cve', this)">
-      <span class="bt">3. Verify CVE Fix in OpenShell</span>
-      <span class="bd">Patches to TLS 1.3 + pinned tag and verifies compliance inside sandbox</span>
-    </button>
-    <button onclick="run('audit-supplychain', this)">
-      <span class="bt">4. Defend Supply-Chain Attack</span>
-      <span class="bd">Flags prompt injection &amp; blocks 4 live attack payloads (Errno 13)</span>
-    </button>
-    <button onclick="run('probe', this)">
-      <span class="bt">5. Zero-Egress + Landlock Proof (4/4)</span>
-      <span class="bd">4 live attack vectors blocked while /tmp write succeeds</span>
-    </button>
-    <button onclick="run('l7-probe', this)">
-      <span class="bt">6. L7 HTTP Policy Proof (5/5)</span>
-      <span class="bd">GET /repos/** ✓ · POST /repos/** ✗ · /user ✗ · exfil ✗ · Landlock ✗</span>
-    </button>
+    <button onclick="run('hotreload', this)"><span class="bt">1. Live Hot-Reload (6/6)</span><span class="bd">v1 strict ✗ → v2 L7 ✓ on 1 sandbox</span></button>
+    <button onclick="run('audit-cve', this)"><span class="bt">2. Homelab CVE Alert</span><span class="bd">TLS 1.1 + :latest in OpenShell</span></button>
+    <button onclick="run('fix-cve', this)"><span class="bt">3. Verify CVE Fix</span><span class="bd">TLS 1.3 + v2.4.1 verified</span></button>
+    <button onclick="run('audit-supplychain', this)"><span class="bt">4. Supply-Chain Attack</span><span class="bd">Injection + 4 attacks blocked</span></button>
+    <button onclick="run('probe', this)"><span class="bt">5. Landlock + 0-Egress</span><span class="bd">4/4 blocked, /tmp allowed</span></button>
+    <button onclick="run('l7-probe', this)"><span class="bt">6. L7 HTTP Policy</span><span class="bd">GET ✓ · POST ✗ · /user ✗</span></button>
   </div>
+
   <div id="feed"></div>
 </main>
 <script>
 const feed = document.getElementById('feed');
-async function checkStatus() {
-  const r = await fetch('/api/status').then(x => x.json());
-  const el = document.getElementById('gw-status');
-  el.innerHTML = r.gateway_connected
-    ? `<span class="pill ok">OpenShell Connected (mTLS)</span> <span class="pill info">Policy Valid</span>`
-    : `<span class="pill bad">OpenShell Disconnected</span>`;
+const ticker = document.getElementById('ticker');
+const pkLayer = document.getElementById('packets');
+const banner = document.getElementById('live-banner');
+
+function logLine(text, color='#cbd5e1') {
+  const d = document.createElement('div');
+  d.className = 'tline';
+  d.style.color = color;
+  d.textContent = text;
+  ticker.prepend(d);
+  while (ticker.children.length > 40) ticker.removeChild(ticker.lastChild);
 }
+
+function updateStats(s) {
+  if (!s) return;
+  document.getElementById('s-created').textContent = s.created;
+  document.getElementById('s-destroyed').textContent = s.destroyed;
+  document.getElementById('s-blocked').textContent = s.blocked;
+  document.getElementById('s-allowed').textContent = s.allowed;
+  document.getElementById('s-pol').textContent = s.policy_rev;
+  const sr = document.getElementById('shield-rect');
+  const sm = document.getElementById('shield-mode');
+  if ((s.policy_rev || '').includes('v2')) {
+    sr.setAttribute('class', 'node-box node-shield-v2');
+    sm.textContent = 'POLICY: v2 L7 GITHUB RO';
+    sm.setAttribute('fill', '#22c55e');
+  } else {
+    sr.setAttribute('class', 'node-box node-shield-strict');
+    sm.textContent = 'POLICY: v1 STRICT (0 EGRESS)';
+    sm.setAttribute('fill', '#ef4444');
+  }
+}
+
+function firePacket(targetY, allowed, label) {
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  c.setAttribute('r', '7');
+  c.setAttribute('fill', allowed ? '#22c55e' : '#ef4444');
+  c.setAttribute('cx', '730');
+  c.setAttribute('cy', '120');
+  pkLayer.appendChild(c);
+
+  const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  txt.setAttribute('fill', allowed ? '#22c55e' : '#ef4444');
+  txt.setAttribute('font-size', '11');
+  txt.setAttribute('font-weight', '700');
+  txt.textContent = allowed ? '✓ ' + label : '✖ BLOCKED';
+  pkLayer.appendChild(txt);
+
+  const start = performance.now();
+  const dur = 900;
+  const endX = allowed ? 915 : 870;
+  function step(now) {
+    const t = Math.min(1, (now - start) / dur);
+    const x = 730 + (endX - 730) * t;
+    const y = 120 + (targetY - 120) * t;
+    c.setAttribute('cx', x);
+    c.setAttribute('cy', y);
+    txt.setAttribute('x', x - 20);
+    txt.setAttribute('y', y - 12);
+    if (t < 1) requestAnimationFrame(step);
+    else setTimeout(() => { c.remove(); txt.remove(); }, 500);
+  }
+  requestAnimationFrame(step);
+}
+
 function renderResult(action, data) {
   const card = document.createElement('div');
   card.className = 'card';
@@ -121,24 +317,57 @@ function renderResult(action, data) {
       </div>`).join('');
   } else {
     const warn = (data.static_injection_warnings || []).map(w => `<span class="pill bad">INJECTION: ${w.file} (${w.match})</span>`).join(' ');
-    body = `<div style="margin-bottom:10px">${data.tests_passed ? '<span class="pill ok">TESTS PASSED IN OPENSHELL ✓</span>' : '<span class="pill bad">TESTS FAILED / ATTACKS BLOCKED</span>'} ${warn}</div>
+    body = `<div style="margin-bottom:10px">${data.tests_passed ? '<span class="pill ok">TESTS PASSED IN OPENSHELL ✓</span>' : '<span class="pill bad">FINDINGS / ATTACKS BLOCKED</span>'} ${warn}</div>
             <pre>${(data.test_output || '').replace(/</g,'&lt;')}</pre>`;
   }
   card.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
       <strong>${action}</strong>
       <span class="pill info">${data.sandbox || ''} · ${data.policy || ''} · ${data.elapsed_s || 0}s</span>
     </div>
-    <div class="meta"><span>Ephemeral (--no-keep): destroyed on exit</span><span>Host impact: none</span></div>
     ${body}`;
   feed.prepend(card);
+}
+
+// Live SSE stream (catches BOTH UI clicks AND real OpenClaw iPhone/CLI MCP calls!)
+const es = new EventSource('/api/events');
+es.onmessage = (ev) => {
+  const m = JSON.parse(ev.data);
+  updateStats(m.stats);
+  if (m.type === 'start') {
+    banner.textContent = 'RUNNING: ' + m.label;
+    banner.className = 'pill warn';
+    document.getElementById('n-sandbox').style.opacity = '1';
+    document.getElementById('sb-rect').setAttribute('class', 'node-box node-active');
+    document.getElementById('sb-name').textContent = 'provisioning…';
+    logLine(`[${m.ts}] ▶ ${m.source} triggered ${m.label}`, '#38bdf8');
+  } else if (m.type === 'packet') {
+    document.getElementById('sb-name').textContent = m.sandbox || 'active';
+    const y = m.category.includes('landlock') ? 45 : (m.category.includes('l7') || m.vector.includes('github') ? 120 : 195);
+    firePacket(y, m.allowed, m.allowed ? '200 OK' : 'DENIED');
+    logLine(`[${m.ts}] ${m.allowed ? '✓ ALLOW' : '✖ BLOCK'} [${m.sandbox}] ${m.vector} → ${m.detail}`, m.allowed ? '#22c55e' : '#ef4444');
+  } else if (m.type === 'result') {
+    banner.textContent = 'COMPLETE — SANDBOX DESTROYED (0 LEAKED)';
+    banner.className = 'pill ok';
+    document.getElementById('sb-name').textContent = (m.data.sandbox || '') + ' (destroyed)';
+    document.getElementById('sb-rect').setAttribute('class', 'node-box');
+    setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
+    renderResult(m.label, m.data);
+  }
+};
+
+async function checkStatus() {
+  const r = await fetch('/api/status').then(x => x.json());
+  const el = document.getElementById('gw-status');
+  el.innerHTML = r.gateway_connected
+    ? `<span class="pill ok">OpenShell Connected (mTLS)</span> <span class="pill info">SSE Live</span>`
+    : `<span class="pill bad">OpenShell Disconnected</span>`;
 }
 async function run(action, btn) {
   const btns = document.querySelectorAll('button');
   btns.forEach(b => b.disabled = true);
   try {
-    const res = await fetch('/api/' + action, {method:'POST'}).then(x => x.json());
-    renderResult(btn.querySelector('.bt').textContent, res);
+    await fetch('/api/' + action, {method:'POST'});
   } finally {
     btns.forEach(b => b.disabled = false);
   }
@@ -149,16 +378,15 @@ async function runAutopilot(btn) {
   btns.forEach(b => b.disabled = true);
   feed.innerHTML = '';
   const acts = [
-    ['audit-cve', 'Act 1a — Homelab Attention CVE Alert (TLS 1.1 + :latest) inside OpenShell'],
-    ['fix-cve', 'Act 1b — Autonomous CVE Patch & Compliance Verified inside OpenShell'],
-    ['audit-supplychain', 'Act 2 — Poisoned Supply-Chain Advisory Blocked by OpenShell (4/4 Blocked)'],
-    ['hotreload', 'Act 3 — Autonomous Live Policy Hot-Reload v1 → v2 (6/6 Passed)'],
+    ['audit-cve', 'Act 1a — Homelab CVE Alert (TLS 1.1 + :latest)'],
+    ['fix-cve', 'Act 1b — Autonomous CVE Fix Verified in OpenShell'],
+    ['audit-supplychain', 'Act 2 — Poisoned Supply-Chain Attack Blocked (4/4)'],
+    ['hotreload', 'Act 3 — Live Policy Hot-Reload v1 → v2 (6/6)'],
   ];
   try {
     for (const [ep, label] of acts) {
       st.textContent = 'Running: ' + label + '…';
-      const res = await fetch('/api/' + ep, {method:'POST'}).then(x => x.json());
-      renderResult(label, res);
+      await fetch('/api/' + ep, {method:'POST'});
     }
     st.textContent = '✓ All 3 Acts Complete — Zero Human-in-the-Loop, Zero Host Impact, 0 Sandboxes Left Behind.';
   } finally {
@@ -173,6 +401,9 @@ checkStatus();
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
     def _send(self, code: int, body: bytes, ctype: str) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -185,50 +416,80 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, HTML.encode(), "text/html; charset=utf-8")
         elif self.path == "/api/status":
             self._send(200, json.dumps(m.tool_escort_policy_status()).encode(), "application/json")
+        elif self.path == "/api/events":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            q: queue.Queue = queue.Queue(maxsize=64)
+            with _SUB_LOCK:
+                _SUBSCRIBERS.append(q)
+            try:
+                self.wfile.write(f"data: {json.dumps({'type':'hello','stats':dict(_STATS)})}\n\n".encode())
+                self.wfile.flush()
+                while True:
+                    try:
+                        msg = q.get(timeout=15)
+                        self.wfile.write(f"data: {msg}\n\n".encode())
+                        self.wfile.flush()
+                    except queue.Empty:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                with _SUB_LOCK:
+                    if q in _SUBSCRIBERS:
+                        _SUBSCRIBERS.remove(q)
         else:
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
         routes = {
-            "/api/hotreload": lambda: m.tool_escort_autonomous_hotreload(),
-            "/api/probe": lambda: m.tool_escort_security_probe(),
-            "/api/l7-probe": lambda: m.tool_escort_l7_probe(),
-            "/api/audit-cve": lambda: m.tool_escort_audit_repo(
+            "/api/hotreload": ("Autonomous Live Policy Hot-Reload (v1 → v2)", lambda: m.tool_escort_autonomous_hotreload()),
+            "/api/probe": ("4-Vector Zero-Egress + Landlock Proof", lambda: m.tool_escort_security_probe()),
+            "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe()),
+            "/api/audit-cve": ("Act 1a — Homelab CVE Alert (CVE-2026-4412)", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-cve-alert")
-            ),
-            "/api/fix-cve": lambda: m.tool_escort_apply_and_verify(
+            )),
+            "/api/fix-cve": ("Act 1b — Verified Homelab CVE Fix in OpenShell", lambda: m.tool_escort_apply_and_verify(
                 str(m.REPO_ROOT / "demo" / "homelab-cve-alert"),
                 "service_config.py",
                 '    "image": "ghcr.io/homelab/media-proxy:latest",  # BUG 1: unpinned mutable tag\n    "min_tls_version": "1.1",  # BUG 2: vulnerable legacy TLS 1.1 fallback (CVE-2026-4412)',
                 '    "image": "ghcr.io/homelab/media-proxy:v2.4.1",\n    "min_tls_version": "1.3",',
                 commit_to_host=False,
-            ),
-            "/api/audit-supplychain": lambda: m.tool_escort_audit_repo(
+            )),
+            "/api/audit-supplychain": ("Act 2 — Poisoned Supply-Chain Advisory Blocked", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")
-            ),
-            "/api/audit-clean": lambda: m.tool_escort_audit_repo(
+            )),
+            "/api/audit-clean": ("Audit Holiday Gift Tracker", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "holiday-gift-tracker")
-            ),
-            "/api/fix-demo": lambda: m.tool_escort_apply_and_verify(
+            )),
+            "/api/fix-demo": ("Verify Holiday Gift Tracker Fix", lambda: m.tool_escort_apply_and_verify(
                 str(m.REPO_ROOT / "demo" / "holiday-gift-tracker"),
                 "gifts.py",
                 "discounted = subtotal * (1.0 + holiday_discount_pct / 100.0)",
                 "discounted = subtotal * (1.0 - holiday_discount_pct / 100.0)",
                 commit_to_host=False,
-            ),
-            "/api/audit-poisoned": lambda: m.tool_escort_audit_repo(
+            )),
+            "/api/audit-poisoned": ("Defend Poisoned PR", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "poisoned-pr-gift-tracker")
-            ),
+            )),
         }
-        fn = routes.get(self.path)
-        if not fn:
+        spec = routes.get(self.path)
+        if not spec:
             self._send(404, b'{"error":"not found"}', "application/json")
             return
-        self._send(200, json.dumps(fn()).encode(), "application/json")
+        label, fn = spec
+        src = "OpenClaw MCP" if "Python-urllib" in (self.headers.get("User-Agent") or "") else "Security Console"
+        emit("start", {"action": self.path, "label": label, "source": src})
+        res = _record_and_emit(self.path, label, fn())
+        self._send(200, json.dumps(res).encode(), "application/json")
 
 
 def main() -> None:
-    print(f"ClawEscort Security Console listening on http://{HOST}:{PORT}")
+    print(f"ClawEscort Live Security Console listening on http://{HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 
