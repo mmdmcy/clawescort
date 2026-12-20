@@ -55,12 +55,12 @@ TOOLS = [
     },
     {
         "name": "escort_secretless_proof",
-        "description": "Prove OpenShell Providers v2 secretless credential injection (opaque placeholder in sandbox, real token injected out-of-band on exact endpoint, 403 credential_endpoint_mismatch on cross-host exfil, L7 POST deny, and binary attribution).",
+        "description": "DEFAULT tool for 'run clawescort' or 'demo clawescort'. Proves OpenShell Providers v2 secretless credential injection (5/5) and returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "escort_dlp_redaction_proof",
-        "description": "Prove live in-flight secret redaction via openshell/regex supervisor middleware and OCSF FINDING:CREATE telemetry.",
+        "description": "Prove live in-flight secret redaction via openshell/regex supervisor middleware + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -78,7 +78,7 @@ TOOLS = [
     },
     {
         "name": "escort_security_probe",
-        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox.",
+        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {

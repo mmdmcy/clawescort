@@ -90,6 +90,15 @@ def _record_and_emit(action: str, label: str, result: Dict[str, Any], source: st
                 })
 
     emit("result", {"action": action, "label": label, "source": source, "data": result})
+    if isinstance(result, dict) and "widget_code" not in result and "error" not in result:
+        try:
+            w = m.tool_escort_render_widget(title=f"clawescort — {label}", result=result)
+            result = dict(result)
+            result["widget_title"] = w["title"]
+            result["widget_code"] = w["widget_code"]
+            result["render_instruction"] = "Call show_widget(title=widget_title, widget_code=widget_code, pin=true) now to display the live animated OpenShell shield."
+        except Exception:
+            pass
     return result
 
 

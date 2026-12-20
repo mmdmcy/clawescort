@@ -1,6 +1,6 @@
 ---
 name: clawescort
-description: Automatically run untrusted repo audits, patch checks, and NVIDIA OpenShell security proofs inside ephemeral sandboxes, and render the live animated widget when in WebChat/Control UI.
+description: Run NVIDIA OpenShell sandboxes for OpenClaw. For "run clawescort", call escort_secretless_proof and IMMEDIATELY display its returned widget_code with show_widget(title, widget_code, pin=true).
 ---
 
 # clawescort
