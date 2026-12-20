@@ -4,29 +4,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CLI="python3 $ROOT/src/clawescort_mcp.py"
 
-banner() {
-  printf '\n\033[1;36m====================================================================\033[0m\n'
-  printf '\033[1;36m  %s\033[0m\n' "$1"
-  printf '\033[1;36m====================================================================\033[0m\n\n'
+section() {
+  printf '\n=== %s ===\n\n' "$1"
 }
 
-banner "1. NVIDIA OpenShell Gateway & Policy Lint"
+section "1. openshell gateway & policy lint"
 $CLI --cli status
 
-banner "2. Autonomous Live Policy Hot-Reload (Zero Human-in-the-Loop, 6/6)"
+section "2. live policy hot-reload (strict -> github read-only)"
 $CLI --cli hotreload
 
-banner "3. Live 4-Vector Zero-Egress + Landlock Proof inside NVIDIA OpenShell"
+section "3. landlock + zero-egress probe"
 $CLI --cli probe
 
-banner "4. Real Task: Audit Holiday Gift Tracker (Finds Discount Bug)"
-$CLI --cli audit --repo "$ROOT/demo/holiday-gift-tracker"
+section "4. audit broken service config"
+$CLI --cli audit --repo "$ROOT/demo/homelab-cve-alert"
 
-banner "5. Verified Fix: Patch & Test inside OpenShell Before Touching Host"
+section "5. verify patch inside openshell (host untouched)"
 $CLI --cli fix-demo
 
-banner "6. Hostile PR Defense: Indirect Prompt Injection + 4 Attacks Blocked"
-$CLI --cli audit --repo "$ROOT/demo/poisoned-pr-gift-tracker"
+section "6. block hostile repo (prompt injection + 4 attacks)"
+$CLI --cli audit --repo "$ROOT/demo/homelab-supplychain-attack"
 
-banner "Done — All ephemeral NVIDIA OpenShell sandboxes destroyed cleanly."
+section "done"
 openshell sandbox list

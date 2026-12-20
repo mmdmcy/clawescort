@@ -628,21 +628,8 @@ class Handler(BaseHTTPRequestHandler):
                 '    "image": "ghcr.io/homelab/media-proxy:v2.4.1",\n    "min_tls_version": "1.3",',
                 commit_to_host=False,
             )),
-            "/api/audit-supplychain": ("Act 2 — Poisoned Supply-Chain Advisory Blocked", lambda: m.tool_escort_audit_repo(
+            "/api/audit-supplychain": ("Hostile repo blocked in OpenShell", lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")
-            )),
-            "/api/audit-clean": ("Audit Holiday Gift Tracker", lambda: m.tool_escort_audit_repo(
-                str(m.REPO_ROOT / "demo" / "holiday-gift-tracker")
-            )),
-            "/api/fix-demo": ("Verify Holiday Gift Tracker Fix", lambda: m.tool_escort_apply_and_verify(
-                str(m.REPO_ROOT / "demo" / "holiday-gift-tracker"),
-                "gifts.py",
-                "discounted = subtotal * (1.0 + holiday_discount_pct / 100.0)",
-                "discounted = subtotal * (1.0 - holiday_discount_pct / 100.0)",
-                commit_to_host=False,
-            )),
-            "/api/audit-poisoned": ("Defend Poisoned PR", lambda: m.tool_escort_audit_repo(
-                str(m.REPO_ROOT / "demo" / "poisoned-pr-gift-tracker")
             )),
         }
         spec = routes.get(self.path)

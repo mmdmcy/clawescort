@@ -850,13 +850,13 @@ def main() -> int:
     elif args.cli == "hotreload":
         out = tool_escort_autonomous_hotreload()
     elif args.cli == "audit":
-        out = tool_escort_audit_repo(args.repo or str(REPO_ROOT / "demo" / "holiday-gift-tracker"), args.cmd)
+        out = tool_escort_audit_repo(args.repo or str(REPO_ROOT / "demo" / "homelab-cve-alert"), args.cmd)
     elif args.cli == "fix-demo":
         out = tool_escort_apply_and_verify(
-            str(REPO_ROOT / "demo" / "holiday-gift-tracker"),
-            "gifts.py",
-            "discounted = subtotal * (1.0 + holiday_discount_pct / 100.0)",
-            "discounted = subtotal * (1.0 - holiday_discount_pct / 100.0)",
+            str(REPO_ROOT / "demo" / "homelab-cve-alert"),
+            "service_config.py",
+            '    "image": "ghcr.io/homelab/media-proxy:latest",  # BUG 1: unpinned mutable tag\n    "min_tls_version": "1.1",  # BUG 2: vulnerable legacy TLS 1.1 fallback (CVE-2026-4412)',
+            '    "image": "ghcr.io/homelab/media-proxy:v2.4.1",\n    "min_tls_version": "1.3",',
             commit_to_host=False,
         )
     else:
