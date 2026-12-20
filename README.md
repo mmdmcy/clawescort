@@ -10,7 +10,7 @@ Let **OpenClaw** audit repos, diagnose broken configs, and verify fixes **autono
 
 ---
 
-## What It Does (3 Crystal-Clear Use Cases)
+## What It Does
 
 | Use Case | Where You Point It | What OpenClaw + NVIDIA OpenShell Do |
 |---|---|---|
