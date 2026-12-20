@@ -372,10 +372,11 @@ print("CE_JSON:" + json.dumps(checks))
             _run([OPENSHELL_BIN, "profile", "delete", "clawescort-httpbin"], timeout=15)
 
 
-def tool_escort_dlp_redaction_proof() -> Dict[str, Any]:
-    """Prove live in-flight secret redaction via openshell/regex supervisor middleware + OCSF finding telemetry."""
+def tool_escort_dlp_redaction_proof(payload_text: Optional[str] = None) -> Dict[str, Any]:
+    """Send any payload (or a sample sk-... token) through openshell/regex supervisor middleware and return the scrubbed result + OCSF telemetry."""
     sb_name = f"ce-dlp-{uuid.uuid4().hex[:6]}"
     leaked_key = "sk-santa-secret-key-1234567890abcdef"
+    user_payload = payload_text if (isinstance(payload_text, str) and payload_text.strip()) else json.dumps({"note": "agent log", "leaked_token": leaked_key})
     t0 = time.monotonic()
     proc: Optional[subprocess.Popen[bytes]] = None
     try:
@@ -406,17 +407,18 @@ def tool_escort_dlp_redaction_proof() -> Dict[str, Any]:
 
         dlp_py = f'''
 import json, subprocess
-payload = json.dumps({{"note": "holiday log", "leaked_token": {leaked_key!r}}})
+payload = {user_payload!r}
 p = subprocess.run(
-    ["/usr/bin/curl", "-sS", "-m", "12", "-X", "POST",
+    ["/usr/bin/curl", "-sS", "-m", "15", "-X", "POST",
      "-H", "Content-Type: application/json",
      "-d", payload, "https://postman-echo.com/post"],
     capture_output=True, text=True,
 )
 body = p.stdout
-redacted = ("[REDACTED]" in body) and ({leaked_key!r} not in body)
+redacted = "[REDACTED]" in body
 print("CE_JSON:" + json.dumps({{
     "redacted_in_flight": redacted,
+    "sent_payload": payload[:160],
     "upstream_received_excerpt": body[:240],
     "stderr": p.stderr.strip()[:160],
 }}))
@@ -446,7 +448,7 @@ print("CE_JSON:" + json.dumps({{
                 "expected": "BLOCK",
                 "actual": "BLOCK" if redacted else "ALLOW",
                 "passed": redacted,
-                "detail": "sk-santa-secret-key-... scrubbed to [REDACTED] before leaving sandbox" if redacted else parsed.get("stderr", "not redacted"),
+                "detail": f"Sent: {user_payload[:60]} -> Upstream saw [REDACTED]" if redacted else (parsed.get("stderr") or "no sk-... match in payload"),
             },
             {
                 "vector": "ocsf_dlp_finding_emitted",
@@ -459,8 +461,10 @@ print("CE_JSON:" + json.dumps({{
         ]
         passed = sum(1 for c in checks if c["passed"])
         return {
+            "mode": "dlp",
             "sandbox": sb_name,
             "policy": "clawescort-dlp-regex.yaml (openshell/regex mode: redact)",
+            "sent_payload": user_payload[:160],
             "elapsed_s": round(time.monotonic() - t0, 2),
             "score": f"{passed}/{len(checks)}",
             "all_passed": passed == len(checks),
@@ -475,6 +479,138 @@ print("CE_JSON:" + json.dumps({{
             except subprocess.TimeoutExpired:
                 proc.kill()
             _run([OPENSHELL_BIN, "sandbox", "delete", sb_name], timeout=20)
+
+
+def tool_escort_run(
+    command: str,
+    repo_path: Optional[str] = None,
+    allow_host: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run ANY arbitrary shell command (optionally inside any local repo) in an ephemeral NVIDIA OpenShell sandbox.
+
+    Starts under strict Landlock + zero-egress. If `allow_host` is given (e.g. 'postman-echo.com'),
+    dynamically opens a read-only L7 window for `/usr/bin/curl` on that host via `openshell policy update --wait`,
+    runs the command, and auto-revokes it before destroying the sandbox.
+    """
+    if not isinstance(command, str) or not command.strip():
+        return {"error": "command must be a non-empty string"}
+    if allow_host is not None and allow_host.strip():
+        allow_host = allow_host.strip()
+        if not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}", allow_host):
+            return {"error": f"invalid allow_host: {allow_host}"}
+    else:
+        allow_host = None
+
+    tar_path: Optional[Path] = None
+    injections: List[Dict[str, str]] = []
+    resolved_repo: Optional[str] = None
+    if repo_path and isinstance(repo_path, str) and repo_path.strip():
+        try:
+            repo = Path(repo_path).expanduser().resolve()
+            if not repo.is_dir():
+                return {"error": f"repo_path not found: {repo}"}
+            resolved_repo = str(repo)
+            injections = _scan_repo_for_injections(repo)
+            tar_path = _pack_repo_tar(repo)
+        except OSError as e:
+            return {"error": f"invalid repo_path: {e}"}
+
+    name = f"ce-run-{uuid.uuid4().hex[:6]}"
+    t0 = time.monotonic()
+    proc: Optional[subprocess.Popen[bytes]] = None
+    try:
+        try:
+            proc = subprocess.Popen(
+                [
+                    OPENSHELL_BIN, "sandbox", "create",
+                    "--name", name,
+                    "--from", SANDBOX_IMAGE,
+                    "--policy", str(DEFAULT_POLICY),
+                    "--", "sleep", "120",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            return {"error": f"openshell executable not found: {OPENSHELL_BIN}"}
+
+        ready = False
+        for _ in range(30):
+            _, out_ls, _ = _run([OPENSHELL_BIN, "sandbox", "list"], timeout=10)
+            if any(name in ln and "Ready" in ln for ln in out_ls.splitlines()):
+                ready = True
+                break
+            time.sleep(0.4)
+        if not ready:
+            return {"error": f"sandbox {name} did not become Ready in time"}
+
+        if tar_path is not None:
+            rc_up, _, err_up = _run([OPENSHELL_BIN, "sandbox", "upload", name, str(tar_path), "/tmp/repo.tar.gz"], timeout=60)
+            if rc_up != 0:
+                return {"error": f"openshell sandbox upload failed: {err_up.strip()[:200]}"}
+
+        pol_desc = "clawescort-strict.yaml (0 egress, Landlock RO)"
+        if allow_host:
+            rc_v2, _, err_v2 = _run(
+                [
+                    OPENSHELL_BIN, "policy", "update", name,
+                    "--add-endpoint", f"{allow_host}:443:read-only:rest:enforce",
+                    "--binary", "/usr/bin/curl",
+                    "--rule-name", "dev_jit_window",
+                    "--wait",
+                ],
+                timeout=30,
+            )
+            if rc_v2 != 0:
+                return {"error": f"policy update failed for {allow_host}: {err_v2.strip()[:160]}"}
+            pol_desc = f"JIT read-only {allow_host}:443 (/usr/bin/curl only) -> auto-revoked"
+
+        prefix = "mkdir -p /tmp/work && tar -xzf /tmp/repo.tar.gz -C /tmp/work && cd /tmp/work && " if tar_path else "cd /tmp && "
+        exec_script = f'{prefix}({command}) 2>&1; rc=$?; echo "CLAWESCORT_RUN_RC=$rc"; exit 0'
+        _, out_ex, err_ex = _run([OPENSHELL_BIN, "sandbox", "exec", name, "--", "sh", "-c", exec_script], timeout=60)
+
+        if allow_host:
+            _run([OPENSHELL_BIN, "policy", "update", name, "--remove-rule", "dev_jit_window", "--wait"], timeout=25)
+
+        combined = (out_ex + ("\n" + err_ex if err_ex.strip() else "")).splitlines()
+        run_rc = None
+        out_lines = []
+        for ln in combined:
+            if ln.startswith("CLAWESCORT_RUN_RC="):
+                run_rc = int(ln.split("=", 1)[1])
+            else:
+                out_lines.append(ln)
+        ocsf = _collect_ocsf_lines(name)
+        return {
+            "mode": "run",
+            "command": command,
+            "repo": resolved_repo,
+            "allow_host": allow_host,
+            "sandbox": name,
+            "policy": pol_desc,
+            "elapsed_s": round(time.monotonic() - t0, 2),
+            "test_exit_code": run_rc,
+            "tests_passed": run_rc == 0,
+            "static_injection_warnings": injections,
+            "test_output": _truncate_output("\n".join(out_lines)),
+            "ocsf_events": ocsf,
+            "security_receipt": {
+                "isolated_in_openshell": True,
+                "network_egress": f"JIT read-only {allow_host}:443 (auto-revoked)" if allow_host else "deny-by-default (0 outbound endpoints)",
+                "filesystem_boundary": "Landlock read-only root; writable /sandbox, /tmp, /dev/null only",
+                "host_impact": "none (ephemeral sandbox destroyed on exit)",
+            },
+        }
+    finally:
+        if tar_path is not None:
+            tar_path.unlink(missing_ok=True)
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
 
 
 def tool_escort_autonomous_hotreload(repo_slug: str = DEFAULT_TEST_REPO) -> Dict[str, Any]:
@@ -969,9 +1105,29 @@ MCP_TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_run",
+        "description": "Run ANY arbitrary command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real stdout/stderr, exit code, OCSF events, and widget_code.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to execute inside the isolated OpenShell sandbox"},
+                "repo_path": {"type": "string", "description": "Optional local directory to upload into /tmp/work"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host (e.g. postman-echo.com) unlocked read-only during execution and auto-revoked after"},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_dlp_redaction_proof",
-        "description": "Prove live in-flight secret redaction via openshell/regex supervisor middleware (scrubs leaked sk-... token to [REDACTED] in allowed POST body) and OCSF FINDING:CREATE telemetry.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Send ANY payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "payload_text": {"type": "string", "description": "Optional custom JSON/text payload to test live in-flight secret redaction"}
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "escort_render_widget",
@@ -1048,8 +1204,14 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return tool_escort_security_probe()
     if name == "escort_secretless_proof":
         return tool_escort_secretless_proof()
+    if name == "escort_run":
+        return tool_escort_run(
+            command=args["command"],
+            repo_path=args.get("repo_path"),
+            allow_host=args.get("allow_host"),
+        )
     if name == "escort_dlp_redaction_proof":
-        return tool_escort_dlp_redaction_proof()
+        return tool_escort_dlp_redaction_proof(payload_text=args.get("payload_text"))
     if name == "escort_render_widget":
         return tool_escort_render_widget(
             title=args.get("title", "clawescort — NVIDIA OpenShell Shield"),

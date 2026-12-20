@@ -103,6 +103,33 @@ def build_widget_html(
                 "morph": "",
                 "phase": "",
             })
+    elif data.get("mode") == "run" or data.get("command"):
+        cmd = str(data.get("command", ""))
+        passed = bool(data.get("tests_passed"))
+        rc = data.get("test_exit_code")
+        allow_h = data.get("allow_host")
+        out_txt = str(data.get("test_output") or "").strip()
+        rows.append({
+            "label": f"Command: {cmd[:60]}",
+            "detail": (out_txt.splitlines()[0] if out_txt else f"exit={rc}")[:100],
+            "kind": "allow" if passed else "block",
+            "badge": f"EXIT {rc}" if rc is not None else ("OK" if passed else "BLOCKED"),
+        })
+        if allow_h:
+            rows.append({
+                "label": f"JIT window: {allow_h}:443",
+                "detail": "Opened read-only for /usr/bin/curl, then auto-revoked",
+                "kind": "allow",
+                "badge": "AUTO-REVOKED",
+            })
+        events.append({
+            "inLabel": cmd[:14] or "command",
+            "outLabel": f"exit {rc}" if rc is not None else "done",
+            "badge": f"JIT {allow_h}" if allow_h else ("SANDBOX OK" if passed else "CONTAINED"),
+            "allow": passed,
+            "morph": "",
+            "phase": "v2" if allow_h else "",
+        })
     elif data.get("test_output"):
         for w in data.get("static_injection_warnings") or []:
             rows.append({
@@ -164,6 +191,28 @@ def build_widget_html(
             '</details>'
         )
 
+    # Pick a crisp, human-readable "Why OpenShell vs. Plain Docker" contrast for this exact run
+    pol_str = str(data.get("policy") or "").lower()
+    if "provider" in pol_str or "secretless" in title.lower():
+        why_docker = "Plain Docker: real API key sits in container env (stealable via printenv/curl)."
+        why_os = "NVIDIA OpenShell: sandbox only sees placeholder; real key injected outside container."
+    elif "regex" in pol_str or data.get("mode") == "dlp":
+        why_docker = "Plain Docker: leaked sk-... key in an allowed POST leaves the host untouched."
+        why_os = "NVIDIA OpenShell: openshell/regex scrubs sk-... to [REDACTED] mid-air + logs OCSF."
+    elif "v3" in pol_str or data.get("allow_host"):
+        why_docker = "Plain Docker: changing network rules requires stopping and recreating the container."
+        why_os = "NVIDIA OpenShell: live v1 -> v2 -> v3 policy flip & auto-revoke with zero restart."
+    else:
+        why_docker = "Plain Docker: broad container egress & writable root unless hand-hardened."
+        why_os = "NVIDIA OpenShell: Landlock read-only root + 0 outbound egress + auto-destroyed."
+
+    why_html = (
+        '<div class="ce-why">'
+        f'<span><strong>Without OpenShell:</strong> {_e(why_docker)}</span>'
+        f'<span><strong>With OpenShell:</strong> {_e(why_os)}</span>'
+        '</div>'
+    )
+
     events_json = json.dumps(events)
 
     return f"""<style>
@@ -185,6 +234,9 @@ def build_widget_html(
   .ce-det {{ display: block; font-family: var(--font-mono, monospace); font-size: 10.5px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }}
   .ce-ocsf {{ background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 7px 10px; font-size: 11.5px; }}
+  .ce-why {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px; color: var(--muted);
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 7px 10px; }}
+  .ce-why strong {{ color: var(--text-strong); }}
   .ce-ocsf summary {{ cursor: pointer; font-weight: 600; color: var(--muted); }}
   .ce-ocsf pre {{ margin: 6px 0 0; font-family: var(--font-mono, monospace); font-size: 10.5px; white-space: pre-wrap; word-break: break-word; color: var(--muted); }}
   .ce-actions {{ display: flex; flex-wrap: wrap; gap: 6px; }}
@@ -210,6 +262,7 @@ def build_widget_html(
     <canvas id="ce-canvas"></canvas>
   </div>
   <div class="ce-grid" id="ce-grid">{rows_html}</div>
+  {why_html}
   {ocsf_html}
   <div class="ce-actions">
     <button class="primary" onclick="if(window.sendPrompt)sendPrompt('Run clawescort secretless check')">1. Secretless Creds</button>

@@ -325,8 +325,13 @@ HTML = r"""<!doctype html>
       </div>
       <div class="stream">
         <div class="stream-head">
-          <span>Live SSE &amp; OCSF Telemetry</span>
+          <span>Custom OpenShell Runner &amp; Live Telemetry</span>
           <button style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
+        </div>
+        <div style="display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel2);">
+          <input id="custom-cmd" type="text" placeholder="Any command (e.g. cat /etc/shadow || id)" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
+          <input id="custom-host" type="text" placeholder="allow_host (optional)" style="width:140px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
+          <button class="primary" onclick="runCustom()" style="padding:5px 10px;">Run</button>
         </div>
         <div class="log" id="log">
           <div class="log-line info">[ready] Watching OpenShell + OpenClaw MCP events live on /api/events.</div>
@@ -502,6 +507,32 @@ async function checkStatus() {
 
 function setBusy(b) { document.querySelectorAll('.controls button').forEach(x => x.disabled = b); }
 
+async function runCustom() {
+  const cmdEl = document.getElementById('custom-cmd');
+  const hostEl = document.getElementById('custom-host');
+  const command = (cmdEl.value || '').trim();
+  if (!command) { cmdEl.focus(); return; }
+  const allow_host = (hostEl.value || '').trim() || undefined;
+  setBusy(true);
+  try {
+    const resp = await fetch('/api/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({command, allow_host}),
+    });
+    const body = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
+    if (!resp.ok) {
+      addLog('ERROR: ' + (body.error || ('HTTP ' + resp.status)), 'err');
+    } else {
+      addLog(`[run] $ ${command} (exit=${body.test_exit_code}): ${(body.test_output || '').slice(0, 180)}`, body.tests_passed ? 'allow' : 'block');
+    }
+  } catch (e) {
+    addLog('NETWORK ERROR: ' + e.message, 'err');
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function runOne(ep) {
   setBusy(true);
   try {
@@ -620,7 +651,14 @@ class Handler(BaseHTTPRequestHandler):
         routes = {
             "/api/hotreload": ("Zero-Restart Policy v1 → v2 → v3 Auto-Revoke", lambda: m.tool_escort_autonomous_hotreload(slug)),
             "/api/secretless": ("Providers v2 Secretless Credential Injection", lambda: m.tool_escort_secretless_proof()),
-            "/api/dlp": ("openshell/regex In-Flight DLP + OCSF Telemetry", lambda: m.tool_escort_dlp_redaction_proof()),
+            "/api/dlp": ("openshell/regex In-Flight DLP + OCSF Telemetry", lambda: m.tool_escort_dlp_redaction_proof(
+                payload_text=body_data.get("payload_text"),
+            )),
+            "/api/run": ("Run Custom Command in OpenShell", lambda: m.tool_escort_run(
+                command=body_data.get("command", ""),
+                repo_path=body_data.get("repo_path"),
+                allow_host=body_data.get("allow_host"),
+            )),
             "/api/widget": ("Render OpenClaw Native Animated Widget", lambda: m.tool_escort_render_widget(
                 title=body_data.get("title", "clawescort — NVIDIA OpenShell Shield"),
                 result=body_data.get("result"),

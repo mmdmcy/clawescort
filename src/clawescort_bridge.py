@@ -59,9 +59,29 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_run",
+        "description": "Run ANY arbitrary shell command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real output + widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to run inside the isolated OpenShell sandbox"},
+                "repo_path": {"type": "string", "description": "Optional local repo directory to upload into /tmp/work"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during run and auto-revoked after"},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_dlp_redaction_proof",
-        "description": "Prove live in-flight secret redaction via openshell/regex supervisor middleware + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Send ANY custom payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "payload_text": {"type": "string", "description": "Optional custom text/JSON payload to test live redaction"}
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "escort_render_widget",
@@ -143,6 +163,7 @@ ENDPOINT_MAP = {
     "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
     "escort_secretless_proof": ("POST", "/api/secretless"),
     "escort_dlp_redaction_proof": ("POST", "/api/dlp"),
+    "escort_run": ("POST", "/api/run"),
     "escort_render_widget": ("POST", "/api/widget"),
     "escort_security_probe": ("POST", "/api/probe"),
     "escort_l7_probe": ("POST", "/api/l7-probe"),

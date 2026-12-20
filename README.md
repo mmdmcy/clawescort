@@ -79,9 +79,10 @@ If OpenClaw runs under a restricted service user, run `src/clawescort_ui.py` as 
 
 ## MCP Tools
 
+- `escort_run(command, repo_path?, allow_host?)` — run any shell command (optionally inside a local repo, optionally with a temporary read-only `allow_host` that auto-revokes) inside an ephemeral OpenShell sandbox
 - `escort_policy_status` — gateway mTLS status and offline policy lint
 - `escort_secretless_proof` — Providers v2 secretless credential injection, `403 credential_endpoint_mismatch`, L7 `POST` deny, and binary attribution (`5/5`)
-- `escort_dlp_redaction_proof` — `openshell/regex` in-flight `sk-...` redaction + OCSF `FINDING:CREATE` telemetry (`2/2`)
+- `escort_dlp_redaction_proof(payload_text?)` — `openshell/regex` in-flight `sk-...` redaction on any custom payload + OCSF `FINDING:CREATE` telemetry (`2/2`)
 - `escort_render_widget(title, result, run_layer)` — returns an animated HTML5 canvas widget (`widget_code`) for OpenClaw's native `show_widget` tool
 - `escort_autonomous_hotreload` — zero-restart `v1 -> v2 -> v3` JIT policy allow + auto-revoke (`7/7`)
 - `escort_audit_repo(repo_path, test_cmd)` — upload repo via `openshell sandbox upload`, scan for prompt injections, run tests under strict policy
