@@ -43,8 +43,24 @@ openshell policy lint policy/clawescort-strict.yaml
 ```
 
 ## Pre-Submission Checklist (Do Not Skip!)
-- [ ] Push `clawescort` to a **public GitHub repo** (verify zero personal/fleet data).
+- [x] Push `clawescort` to a **public GitHub repo** (`https://github.com/mmdmcy/clawescort`, verified zero personal/fleet data).
 - [ ] Record a crisp **2-minute demo video** showing `./scripts/run-demo.sh` + OpenClaw using it.
 - [ ] Paste the repo link & video embed into this post on DEV with tag **`#openclawchallenge`**.
-- [ ] **Submit the mandatory NVIDIA OpenShell feedback survey** (required for the NVIDIA DGX Spark award!).
+- [ ] **Submit the mandatory NVIDIA OpenShell feedback survey** (required for the NVIDIA DGX Spark award — notes below).
 - [ ] Publish before **Dec 23, 2026 11:59 PM PT** (**Dec 24, 08:59 AM CET**).
+
+---
+
+## NVIDIA OpenShell Feedback Survey Notes (Verified Live on v0.1.11 / v0.1.13)
+
+### What worked great
+- `openshell_0.1.11-1_amd64.deb` installed the CLI, Docker compute driver, systemd user gateway (`127.0.0.1:17670`), and mTLS certificates cleanly in ~35s on Ubuntu 24.04 / Linux Mint 22.3 (Kernel 7.0, Landlock, cgroups v2, Docker 29.1.3).
+- Landlock + deny-by-default egress worked immediately: all 4 live attack vectors (`/etc/shadow` read, `/usr/local/bin` write, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254/latest/meta-data/`) returned kernel/socket `[Errno 13] Permission denied` while `/tmp` workspace writes succeeded.
+- Ephemeral `--no-keep` sandboxes spin up, execute, and self-destruct in ~4–5s — fast enough for interactive OpenClaw delegation.
+- `openshell policy lint` caught mutually exclusive `rules` vs `access` in L7 network policies with a clear error.
+
+### Friction points / bugs encountered
+1. **Broken `install.sh` on latest (`v0.1.13`):** The documented `install.sh` resolves `v0.1.13` and fails (*"v0.1.13 publishes no Debian package for amd64"*), and `v0.1.13` also dropped the standalone `openshell-driver-docker` tarball — required manually discovering and pinning `OPENSHELL_VERSION=v0.1.11`.
+2. **`policy lint` vs gateway validation mismatch:** `openshell policy lint` accepted `run_as_user: ubuntu` offline, only for the gateway to reject it at `sandbox create` time (*"run_as_user must be 'sandbox' or a numeric UID/GID"*). Offline `lint` should enforce the same rule.
+3. **Default image vs documented policy mismatch:** The default image (`nvcr.io/nvidia/base/ubuntu:24.04`) lacks a `sandbox` user, causing `IdentityResolutionFailed` with the documented `run_as_user: sandbox` policy unless you build a custom image or pass a numeric UID.
+4. **Non-TTY stdout noise for programmatic / MCP callers:** `openshell sandbox create` mixes progress lines (`[0.0s] Requesting compute...`, `✓ Deleted sandbox`) into stdout alongside workload output — a `--quiet` / `--json` flag or routing progress to stderr would make MCP/agent integration much cleaner.
