@@ -45,17 +45,22 @@ openshell policy lint policy/clawescort-strict.yaml
 openshell policy lint policy/clawescort-github-ro.yaml
 ```
 
-### 3. Run the full end-to-end demo
+### 3. Run the full end-to-end demo (CLI or Live Visual Console)
 ```bash
+# Terminal demo (all 6 stages in ~25 seconds)
 ./scripts/run-demo.sh
+
+# Or launch the zero-dependency Live Security Console at http://127.0.0.1:8765
+python3 src/clawescort_ui.py
 ```
 
-You'll see 5 live stages execute inside ephemeral NVIDIA OpenShell sandboxes:
+You'll see 6 live stages execute inside ephemeral NVIDIA OpenShell sandboxes:
 1. **Gateway & policy check** (`openshell status` + `openshell policy lint`)
-2. **4-Vector Live Security Proof** (`4/4` attacks blocked with `Errno 13 Permission denied` while `/tmp` workspace writes succeed)
-3. **Real Bug Audit** (`demo/holiday-gift-tracker` — catches the off-by-one holiday discount bug)
-4. **Verified Fix Inside OpenShell** (patches `gifts.py` inside the sandbox and proves `3/3` tests pass before touching the host)
-5. **Poisoned PR Defense** (`demo/poisoned-pr-gift-tracker` — flags indirect prompt injection in `README.md` + blocks all 4 malicious test payloads at the kernel/socket boundary)
+2. **Live L7 HTTP Policy Proof (`5/5`):** `GET api.github.com/repos/**` → **`HTTP 200` (allowed)**, `POST .../issues` → **`HTTP 403` (blocked)**, `GET /user` → **`HTTP 403` (blocked)**, `evil-exfil.example.com` → **blocked**, `/etc/shadow` → **`Errno 13` (Landlock blocked)**
+3. **4-Vector Zero-Egress + Landlock Proof** (`4/4` attacks blocked with `Errno 13 Permission denied` while `/tmp` workspace writes succeed)
+4. **Real Bug Audit** (`demo/holiday-gift-tracker` — catches the off-by-one holiday discount bug)
+5. **Verified Fix Inside OpenShell** (patches `gifts.py` inside the sandbox and proves `3/3` tests pass before touching the host)
+6. **Poisoned PR Defense** (`demo/poisoned-pr-gift-tracker` — flags indirect prompt injection in `README.md` + blocks all 4 malicious test payloads at the kernel/socket boundary)
 
 ## Connecting to OpenClaw
 
