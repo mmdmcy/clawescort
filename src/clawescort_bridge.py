@@ -133,6 +133,8 @@ def call_console(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
     spec = ENDPOINT_MAP.get(tool_name)
     if not spec:
         return {"error": f"unknown tool: {tool_name}"}
+    if tool_name == "escort_audit_repo" and not (isinstance(args.get("repo_path"), str) and args["repo_path"].strip()):
+        return {"error": "repo_path must be a non-empty string"}
     method, path = spec
     data = json.dumps(args or {}).encode() if method == "POST" else None
     headers = {"X-ClawEscort-Source": "OpenClaw MCP"}
@@ -159,12 +161,19 @@ def main() -> int:
         try:
             req = json.loads(raw)
         except json.JSONDecodeError:
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(req, dict):
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}) + "\n")
+            sys.stdout.flush()
+            continue
+        method = req.get("method", "")
+        if "id" not in req or (isinstance(method, str) and method.startswith("notifications/")):
             continue
         req_id = req.get("id")
-        method = req.get("method", "")
-        params = req.get("params") or {}
-        if method == "notifications/initialized":
-            continue
+        raw_params = req.get("params")
+        params = raw_params if isinstance(raw_params, dict) else {}
         if method == "initialize":
             resp = {
                 "jsonrpc": "2.0",
@@ -178,7 +187,14 @@ def main() -> int:
         elif method == "tools/list":
             resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
         elif method == "tools/call":
-            result = call_console(params.get("name", ""), params.get("arguments") or {})
+            raw_args = params.get("arguments")
+            if raw_args is not None and not isinstance(raw_args, dict):
+                result: Dict[str, Any] = {"error": "arguments must be an object"}
+            else:
+                try:
+                    result = call_console(params.get("name", ""), raw_args or {})
+                except Exception as exc:
+                    result = {"error": f"bridge execution error: {exc}"}
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,

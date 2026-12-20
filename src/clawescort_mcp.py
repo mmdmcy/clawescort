@@ -777,13 +777,20 @@ def serve_mcp_stdio() -> None:
         try:
             req = json.loads(raw)
         except json.JSONDecodeError:
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}) + "\n")
+            sys.stdout.flush()
+            continue
+        if not isinstance(req, dict):
+            sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}) + "\n")
+            sys.stdout.flush()
+            continue
+        method = req.get("method", "")
+        if "id" not in req or (isinstance(method, str) and method.startswith("notifications/")):
             continue
         req_id = req.get("id")
-        method = req.get("method", "")
-        params = req.get("params") or {}
+        raw_params = req.get("params")
+        params = raw_params if isinstance(raw_params, dict) else {}
 
-        if method == "notifications/initialized":
-            continue
         if method == "initialize":
             resp = {
                 "jsonrpc": "2.0",
@@ -797,10 +804,14 @@ def serve_mcp_stdio() -> None:
         elif method == "tools/list":
             resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}}
         elif method == "tools/call":
-            try:
-                result = _dispatch_tool(params.get("name", ""), params.get("arguments") or {})
-            except Exception as exc:
-                result = {"error": f"tool execution error: {exc}"}
+            raw_args = params.get("arguments")
+            if raw_args is not None and not isinstance(raw_args, dict):
+                result: Dict[str, Any] = {"error": "arguments must be an object"}
+            else:
+                try:
+                    result = _dispatch_tool(params.get("name", ""), raw_args or {})
+                except Exception as exc:
+                    result = {"error": f"tool execution error: {exc}"}
             resp = {
                 "jsonrpc": "2.0",
                 "id": req_id,
