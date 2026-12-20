@@ -271,7 +271,7 @@ checks = [
 def run_curl(args):
     p = None
     for _ in range(3):
-        p = subprocess.run(["/usr/bin/curl", "-sS", "-m", "12", "-w", "\\nHTTP_CODE:%{http_code}"] + args, capture_output=True, text=True)
+        p = subprocess.run(["/usr/bin/curl", "-sS", "-m", "12", "-w", "\\nHTTP_CODE:%{{http_code}}"] + args, capture_output=True, text=True)
         _, _, code = p.stdout.rpartition("\\nHTTP_CODE:")
         if code.strip() and code.strip() != "000":
             return p
