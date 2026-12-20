@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+# One-line read-only status for lmice integrations (components/clawescort.toml).
+set -e
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+OPENSHELL="${OPENSHELL_BIN:-$(command -v openshell || echo /usr/bin/openshell)}"
+if [ ! -x "$OPENSHELL" ]; then
+  echo "ClawEscort 0.1.0: openshell not installed"
+  exit 1
+fi
+ver="$("$OPENSHELL" --version 2>/dev/null | awk '{print $2}')"
+if ! "$OPENSHELL" status >/dev/null 2>&1; then
+  echo "ClawEscort 0.1.0: OpenShell ${ver:-unknown} gateway unreachable"
+  exit 1
+fi
+if ! "$OPENSHELL" policy lint "$ROOT/policy/clawescort-strict.yaml" >/dev/null 2>&1; then
+  echo "ClawEscort 0.1.0: policy lint failed"
+  exit 1
+fi
+echo "ClawEscort 0.1.0: OpenShell ${ver:-unknown} connected, strict policy valid"
