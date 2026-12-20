@@ -24,6 +24,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clawescort_widget as _widget  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = Path(os.environ.get("CLAWESCORT_STRICT_POLICY", str(REPO_ROOT / "policy" / "clawescort-strict.yaml")))
 GITHUB_RO_POLICY = Path(os.environ.get("CLAWESCORT_GITHUB_POLICY", str(REPO_ROOT / "policy" / "clawescort-github-ro.yaml")))
@@ -610,6 +613,33 @@ print("CE_JSON:" + json.dumps({"vector":"v3_auto_revoked_blocked","category":"au
             _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
 
 
+def tool_escort_render_widget(
+    title: str = "clawescort — NVIDIA OpenShell Shield",
+    result: Optional[Dict[str, Any]] = None,
+    run_layer: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a self-contained animated HTML widget for OpenClaw's native `show_widget` tool."""
+    data = result if isinstance(result, dict) else None
+    if run_layer:
+        layer = run_layer.strip().lower()
+        if layer == "secretless":
+            data = tool_escort_secretless_proof()
+        elif layer == "dlp":
+            data = tool_escort_dlp_redaction_proof()
+        elif layer == "hotreload":
+            data = tool_escort_autonomous_hotreload()
+        elif layer == "hostile":
+            data = tool_escort_audit_repo(str(REPO_ROOT / "demo" / "homelab-supplychain-attack"))
+        else:
+            return {"error": f"unknown run_layer: {run_layer} (expected secretless|dlp|hotreload|hostile)"}
+    html_code = _widget.build_widget_html(title=title, result=data)
+    return {
+        "title": title,
+        "widget_code": html_code,
+        "result": data or {},
+    }
+
+
 def tool_escort_l7_probe(
     repo_slug: str = DEFAULT_TEST_REPO,
     policy_path: Path = GITHUB_RO_POLICY,
@@ -946,6 +976,19 @@ MCP_TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_render_widget",
+        "description": "Generate a self-contained animated HTML5 canvas + OpenClaw design-token widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
+                "result": {"type": "object", "description": "Optional prior clawescort tool result dict"},
+                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_l7_probe",
         "description": "Prove fine-grained NVIDIA OpenShell L7 HTTP method/path enforcement (GET /repos/** allowed, POST /repos/** & GET /user & external domains blocked, Landlock FS enforced).",
         "inputSchema": {
@@ -1009,6 +1052,12 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return tool_escort_secretless_proof()
     if name == "escort_dlp_redaction_proof":
         return tool_escort_dlp_redaction_proof()
+    if name == "escort_render_widget":
+        return tool_escort_render_widget(
+            title=args.get("title", "clawescort — NVIDIA OpenShell Shield"),
+            result=args.get("result"),
+            run_layer=args.get("run_layer"),
+        )
     if name == "escort_l7_probe":
         return tool_escort_l7_probe(args.get("repo_slug", DEFAULT_TEST_REPO))
     if name == "escort_autonomous_hotreload":

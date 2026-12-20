@@ -64,6 +64,19 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_render_widget",
+        "description": "Generate a self-contained animated HTML5 canvas widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
+                "result": {"type": "object"},
+                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_security_probe",
         "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -130,6 +143,7 @@ ENDPOINT_MAP = {
     "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
     "escort_secretless_proof": ("POST", "/api/secretless"),
     "escort_dlp_redaction_proof": ("POST", "/api/dlp"),
+    "escort_render_widget": ("POST", "/api/widget"),
     "escort_security_probe": ("POST", "/api/probe"),
     "escort_l7_probe": ("POST", "/api/l7-probe"),
     "escort_self_doctor_audit": ("POST", "/api/doctor-audit"),

@@ -612,6 +612,11 @@ class Handler(BaseHTTPRequestHandler):
             "/api/hotreload": ("Zero-Restart Policy v1 → v2 → v3 Auto-Revoke", lambda: m.tool_escort_autonomous_hotreload(slug)),
             "/api/secretless": ("Providers v2 Secretless Credential Injection", lambda: m.tool_escort_secretless_proof()),
             "/api/dlp": ("openshell/regex In-Flight DLP + OCSF Telemetry", lambda: m.tool_escort_dlp_redaction_proof()),
+            "/api/widget": ("Render OpenClaw Native Animated Widget", lambda: m.tool_escort_render_widget(
+                title=body_data.get("title", "clawescort — NVIDIA OpenShell Shield"),
+                result=body_data.get("result"),
+                run_layer=body_data.get("run_layer"),
+            )),
             "/api/probe": ("4-Vector Zero-Egress + Landlock Proof", lambda: m.tool_escort_security_probe()),
             "/api/l7-probe": ("L7 HTTP Method/Path Policy Proof", lambda: m.tool_escort_l7_probe(slug)),
             "/api/audit-repo": ("Audit Repository in OpenShell", lambda: m.tool_escort_audit_repo(
