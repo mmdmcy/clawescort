@@ -11,20 +11,22 @@ section() {
 section "1. openshell gateway & policy lint"
 $CLI --cli status
 
-section "2. live policy hot-reload (strict -> github read-only)"
+section "2. providers v2: secretless credential injection (5/5)"
+$CLI --cli secretless
+
+section "3. openshell/regex: live in-flight dlp redaction + ocsf finding"
+$CLI --cli dlp
+
+section "4. zero-restart policy hot-reload + auto-revoke (v1 -> v2 -> v3, 7/7)"
 $CLI --cli hotreload
 
-section "3. landlock + zero-egress probe"
-$CLI --cli probe
-
-section "4. audit broken service config"
+section "5. audit broken service config & verify patch in openshell"
 $CLI --cli audit --repo "$ROOT/demo/homelab-cve-alert"
-
-section "5. verify patch inside openshell (host untouched)"
 $CLI --cli fix-demo
 
-section "6. block hostile repo (prompt injection + 4 attacks)"
+section "6. block hostile repo (prompt injection + 4 landlock/egress attacks)"
 $CLI --cli audit --repo "$ROOT/demo/homelab-supplychain-attack"
 
 section "done"
 openshell sandbox list
+openshell provider list
