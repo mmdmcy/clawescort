@@ -478,8 +478,8 @@ class Handler(BaseHTTPRequestHandler):
                 body_data.get("repo_path", str(m.REPO_ROOT / "demo" / "homelab-cve-alert")),
                 body_data.get("test_cmd", "python3 -m unittest -v"),
             )),
-            "/api/doctor-audit": ("OpenClaw Self-Doctor (Audit Broken openclaw.json in OpenShell)", lambda: m.tool_escort_audit_repo(
-                str(m.REPO_ROOT / "demo" / "broken-openclaw-config")
+            "/api/doctor-audit": ("OpenClaw Self-Doctor (Audit openclaw.json in OpenShell)", lambda: m.tool_escort_self_doctor(
+                body_data.get("config_path")
             )),
             "/api/doctor-fix": ("OpenClaw Self-Doctor (Verify Repaired openclaw.json in OpenShell)", lambda: m.tool_escort_apply_and_verify(
                 str(m.REPO_ROOT / "demo" / "broken-openclaw-config"),
@@ -583,7 +583,11 @@ class Handler(BaseHTTPRequestHandler):
         label, fn = spec
         src = "OpenClaw MCP" if "Python-urllib" in (self.headers.get("User-Agent") or "") else "Security Console"
         emit("start", {"action": self.path, "label": label, "source": src})
-        res = _record_and_emit(self.path, label, fn())
+        raw_res = fn()
+        if "error" in raw_res:
+            self._send(400, json.dumps(raw_res).encode(), "application/json")
+            return
+        res = _record_and_emit(self.path, label, raw_res)
         self._send(200, json.dumps(res).encode(), "application/json")
 
 

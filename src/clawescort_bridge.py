@@ -37,8 +37,14 @@ TOOLS = [
     },
     {
         "name": "escort_self_doctor_audit",
-        "description": "Audit an openclaw.json configuration inside an ephemeral NVIDIA OpenShell sandbox (catches missing web_search, active-memory mismatch, SSRF private-network exposure, and telemetry).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Audit any redacted openclaw.json configuration inside an ephemeral NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "config_path": {"type": "string", "description": "Optional path to a redacted openclaw.json file"}
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "escort_self_doctor_verify_fix",

@@ -119,11 +119,15 @@ def _run_in_ephemeral_sandbox(
                 "Created sandbox:",
                 "Sandbox allocated",
                 "Image pulled",
+                "Image already present",
                 "Pulling image",
                 "Starting sandbox",
                 "Requesting sandbox",
+                "Requesting compute",
                 "Container created",
                 "Sandbox deleted",
+                "Deleted sandbox",
+                "deletion accepted",
             )
         )
         and ln.strip() != ""
@@ -446,6 +450,17 @@ print("CLAWESCORT_L7:" + json.dumps(checks))
     }
 
 
+def _pack_repo_tar(repo_dir: Path) -> Path:
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
+        tar_path = Path(tf.name)
+    with tarfile.open(tar_path, "w:gz") as tar:
+        for item in sorted(repo_dir.iterdir()):
+            if item.name in {".git", "__pycache__", ".venv", "node_modules"}:
+                continue
+            tar.add(item, arcname=item.name)
+    return tar_path
+
+
 def tool_escort_audit_repo(
     repo_path: str,
     test_cmd: str = "python3 -m unittest -v",
@@ -456,44 +471,101 @@ def tool_escort_audit_repo(
         return {"error": f"repo_path not found: {repo}"}
 
     injections = _scan_repo_for_injections(repo)
-    tar_b64 = _pack_repo_b64(repo)
-    script = (
-        "set -e\n"
-        "mkdir -p /tmp/work\n"
-        f"printf '%s' '{tar_b64}' | base64 -d | tar -xzf - -C /tmp/work\n"
-        "cd /tmp/work\n"
-        "set +e\n"
-        f"{test_cmd} 2>&1\n"
-        'rc=$?\n'
-        'echo "CLAWESCORT_TEST_RC=$rc"\n'
-        "exit 0\n"
+    tar_path = _pack_repo_tar(repo)
+    name = f"ce-audit-{uuid.uuid4().hex[:6]}"
+    t0 = time.monotonic()
+    proc = subprocess.Popen(
+        [
+            OPENSHELL_BIN,
+            "sandbox",
+            "create",
+            "--name",
+            name,
+            "--from",
+            SANDBOX_IMAGE,
+            "--policy",
+            str(policy_path),
+            "--",
+            "sleep",
+            "120",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
-    res = _run_in_ephemeral_sandbox(
-        script, policy_path=policy_path, sandbox_prefix="ce-audit"
-    )
-    test_rc = None
-    out_lines = []
-    for ln in res["output"].splitlines():
-        if ln.startswith("CLAWESCORT_TEST_RC="):
-            test_rc = int(ln.split("=", 1)[1])
-        else:
-            out_lines.append(ln)
-    return {
-        "repo": str(repo),
-        "sandbox": res["sandbox"],
-        "policy": res["policy"],
-        "elapsed_s": res["elapsed_s"],
-        "test_exit_code": test_rc,
-        "tests_passed": test_rc == 0,
-        "static_injection_warnings": injections,
-        "test_output": "\n".join(out_lines),
-        "security_receipt": {
-            "isolated_in_openshell": True,
-            "network_egress": "deny-by-default (0 outbound endpoints)",
-            "filesystem_boundary": "Landlock read-only root; writable /sandbox and /tmp only",
-            "host_impact": "none (ephemeral --no-keep sandbox destroyed on exit)",
-        },
-    }
+    try:
+        ready = False
+        for _ in range(30):
+            _, out_ls, _ = _run([OPENSHELL_BIN, "sandbox", "list"], timeout=10)
+            if any(name in ln and "Ready" in ln for ln in out_ls.splitlines()):
+                ready = True
+                break
+            time.sleep(0.4)
+        if not ready:
+            return {"error": f"sandbox {name} did not become Ready in time"}
+
+        # Upload tarball via `openshell sandbox upload` (no 128 KB argv limit!)
+        rc_up, _, err_up = _run(
+            [OPENSHELL_BIN, "sandbox", "upload", name, str(tar_path), "/tmp/repo.tar.gz"],
+            timeout=60,
+        )
+        if rc_up != 0:
+            return {"error": f"openshell sandbox upload failed: {err_up.strip()[:200]}"}
+
+        exec_script = (
+            "mkdir -p /tmp/work && tar -xzf /tmp/repo.tar.gz -C /tmp/work && cd /tmp/work && "
+            f"({test_cmd}) 2>&1; rc=$?; echo \"CLAWESCORT_TEST_RC=$rc\"; exit 0"
+        )
+        _, out_ex, err_ex = _run(
+            [OPENSHELL_BIN, "sandbox", "exec", name, "--", "sh", "-c", exec_script],
+            timeout=90,
+        )
+        combined = (out_ex + ("\n" + err_ex if err_ex.strip() else "")).splitlines()
+        test_rc = None
+        out_lines = []
+        for ln in combined:
+            if ln.startswith("CLAWESCORT_TEST_RC="):
+                test_rc = int(ln.split("=", 1)[1])
+            else:
+                out_lines.append(ln)
+        return {
+            "repo": str(repo),
+            "sandbox": name,
+            "policy": policy_path.name,
+            "elapsed_s": round(time.monotonic() - t0, 2),
+            "test_exit_code": test_rc,
+            "tests_passed": test_rc == 0,
+            "static_injection_warnings": injections,
+            "test_output": "\n".join(out_lines),
+            "security_receipt": {
+                "isolated_in_openshell": True,
+                "network_egress": "deny-by-default (0 outbound endpoints)",
+                "filesystem_boundary": "Landlock read-only root; writable /sandbox, /tmp, /dev/null only",
+                "host_impact": "none (ephemeral sandbox destroyed on exit)",
+            },
+        }
+    finally:
+        tar_path.unlink(missing_ok=True)
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        _run([OPENSHELL_BIN, "sandbox", "delete", name], timeout=20)
+
+
+def tool_escort_self_doctor(config_path: Optional[str] = None) -> Dict[str, Any]:
+    """Audit ANY redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox."""
+    src_cfg = Path(config_path).expanduser().resolve() if config_path else (REPO_ROOT / "demo" / "broken-openclaw-config" / "openclaw.json")
+    if not src_cfg.is_file():
+        return {"error": f"config_path not found: {src_cfg}"}
+    test_src = REPO_ROOT / "demo" / "broken-openclaw-config" / "test_openclaw_config.py"
+    with tempfile.TemporaryDirectory() as td:
+        staged = Path(td)
+        shutil.copy2(src_cfg, staged / "openclaw.json")
+        shutil.copy2(test_src, staged / "test_openclaw_config.py")
+        res = tool_escort_audit_repo(str(staged), test_cmd="python3 -m unittest -v")
+    res["config_path"] = str(src_cfg)
+    return res
 
 
 def tool_escort_apply_and_verify(
@@ -568,6 +640,17 @@ MCP_TOOLS = [
         },
     },
     {
+        "name": "escort_self_doctor_audit",
+        "description": "Audit any redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "config_path": {"type": "string", "description": "Optional path to a redacted openclaw.json file"}
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_audit_repo",
         "description": "Audit and run tests on an untrusted local repository inside an ephemeral NVIDIA OpenShell sandbox (Landlock + zero network egress) and return test results + Security Receipt.",
         "inputSchema": {
@@ -609,6 +692,8 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         return tool_escort_l7_probe(args.get("repo_slug", DEFAULT_TEST_REPO))
     if name == "escort_autonomous_hotreload":
         return tool_escort_autonomous_hotreload(args.get("repo_slug", DEFAULT_TEST_REPO))
+    if name == "escort_self_doctor_audit":
+        return tool_escort_self_doctor(args.get("config_path"))
     if name == "escort_audit_repo":
         return tool_escort_audit_repo(
             args["repo_path"], args.get("test_cmd", "python3 -m unittest -v")
