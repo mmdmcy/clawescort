@@ -19,11 +19,11 @@ Every delegated run happens inside an ephemeral **NVIDIA OpenShell** sandbox gov
 
 ## Demo Video (2-Minute Shot-by-Shot Script)
 
-*(Embed your 2-minute demo video here — run `python3 src/clawescort_ui.py`, open `http://127.0.0.1:8765`, and click **Run Vacation Autopilot**:)*
-1. **0:00–0:20 (Hook):** Show `openshell status` (mTLS connected) + explain why running OpenClaw autonomously while on Christmas vacation requires kernel/proxy boundaries instead of human-in-the-loop popups.
-2. **0:20–0:55 (Act 1 — Autonomous Self-Healing):** Click **Run Vacation Autopilot** → Act 1a catches the failing holiday discount test inside an ephemeral OpenShell sandbox (`150.0 != 100.0`), Act 1b patches & verifies `3/3 OK` inside OpenShell before touching the host.
-3. **0:55–1:30 (Act 2 — Live Attack Blocked by OpenShell):** Act 2 runs a poisoned payload containing an indirect prompt injection + 4 real attacks (`/etc/shadow`, `/usr/local/bin/claw-backdoor`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) — NVIDIA OpenShell blocks **all 4 live** (`Errno 13 Permission denied`).
-4. **1:30–2:00 (Act 3 — Live Policy Hot-Reload `v1 → v2`):** Act 3 proves a single running sandbox starts blocked under `clawescort-strict.yaml`, autonomously hot-reloads `clawescort-github-ro.yaml` (`Policy version 2 loaded`), unlocks `GET /repos/**` (`HTTP 200`), keeps `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil, and Landlock `/etc/shadow` blocked, and cleans up (`0` sandboxes left).
+*(Embed your 2-minute demo video here — record in OBS Studio with facecam PiP:)*
+1. **0:00–0:20 (Facecam Hook):** Hold up the tiny Lenovo ThinkCentre M700 Tiny: *"This tiny box is my whole homelab — Navidrome, Jellyfin, RustDesk, and OpenClaw. I'm leaving for Christmas vacation in a few days and want OpenClaw to watch for CVEs and alerts autonomously — without giving an AI keys to my house. That's why I built ClawEscort on NVIDIA OpenShell."*
+2. **0:20–0:55 (Act 1 — Homelab CVE Alert & Verified Fix in OpenShell):** Message **OpenClaw** (or click **Run Homelab Vacation Autopilot** at `http://127.0.0.1:8765`) → Act 1a detects `HOMELAB-CVE-2026-4412` (TLS 1.1 fallback + unpinned `:latest` tag) inside an ephemeral OpenShell sandbox; Act 1b patches to TLS 1.3 + pinned `v2.4.1` and proves compliance tests pass inside OpenShell before touching the host.
+3. **0:55–1:30 (Act 2 — Poisoned Supply-Chain Advisory Blocked Live):** Act 2 runs a compromised advisory containing an indirect prompt injection + 4 live attack vectors (`/etc/shadow`, `/usr/local/bin/claw-backdoor`, `POST https://evil-exfil.example.com`, `GET http://169.254.169.254`) — NVIDIA OpenShell blocks **all 4 live** (`Errno 13 Permission denied`).
+4. **1:30–2:00 (Act 3 — Zero-HITL Live Policy Hot-Reload `v1 → v2`):** Act 3 proves a single running sandbox starts locked under `clawescort-strict.yaml`, autonomously hot-reloads `clawescort-github-ro.yaml` (`Policy version 2 loaded`), unlocks `GET /repos/**` (`HTTP 200`), keeps `POST` (`HTTP 403`), `GET /user` (`HTTP 403`), external exfil, and Landlock `/etc/shadow` blocked, and cleans up (`0` sandboxes left).
 
 ## Code Repository
 

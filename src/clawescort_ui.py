@@ -61,8 +61,8 @@ HTML = r"""<!doctype html>
 <main>
   <div style="margin-bottom:16px;">
     <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#132a3e,#1b1736);border-color:var(--cyan);padding:16px 20px;">
-      <span class="bt" style="font-size:16px;">🎄🚀 Run Vacation Autopilot — Full 3-Act Autonomous Demo (Zero Human-in-the-Loop)</span>
-      <span class="bd" id="autopilot-status">Act 1: Self-Heal Buggy App in OpenShell → Act 2: Intercept Live 4-Vector Attack → Act 3: Live Policy Hot-Reload (v1 → v2, 6/6)</span>
+      <span class="bt" style="font-size:16px;">🎄🚀 Run Homelab Vacation Autopilot — Full 3-Act Autonomous Demo (Zero Human-in-the-Loop)</span>
+      <span class="bd" id="autopilot-status">Act 1: Triage &amp; Fix Homelab CVE in OpenShell → Act 2: Block Supply-Chain Attack (4/4) → Act 3: Live Policy Hot-Reload (v1 → v2, 6/6)</span>
     </button>
   </div>
   <div class="actions">
@@ -70,25 +70,25 @@ HTML = r"""<!doctype html>
       <span class="bt">1. Autonomous Live Hot-Reload (6/6)</span>
       <span class="bd">Strict zero-egress ✗ → live policy v2 reload → GET /repos/** ✓ while POST, /user, exfil &amp; Landlock stay ✗</span>
     </button>
-    <button onclick="run('l7-probe', this)">
-      <span class="bt">2. L7 HTTP Policy Proof (5/5)</span>
-      <span class="bd">GET /repos/** ✓ · POST /repos/** ✗ · /user ✗ · exfil ✗ · Landlock ✗</span>
+    <button onclick="run('audit-cve', this)">
+      <span class="bt">2. Homelab CVE Alert</span>
+      <span class="bd">Detects TLS 1.1 (CVE-2026-4412) + unpinned :latest tag in OpenShell</span>
+    </button>
+    <button onclick="run('fix-cve', this)">
+      <span class="bt">3. Verify CVE Fix in OpenShell</span>
+      <span class="bd">Patches to TLS 1.3 + pinned tag and verifies compliance inside sandbox</span>
+    </button>
+    <button onclick="run('audit-supplychain', this)">
+      <span class="bt">4. Defend Supply-Chain Attack</span>
+      <span class="bd">Flags prompt injection &amp; blocks 4 live attack payloads (Errno 13)</span>
     </button>
     <button onclick="run('probe', this)">
-      <span class="bt">3. Zero-Egress + Landlock Proof (4/4)</span>
-      <span class="bd">4 live attack vectors blocked (Errno 13) while /tmp write succeeds</span>
+      <span class="bt">5. Zero-Egress + Landlock Proof (4/4)</span>
+      <span class="bd">4 live attack vectors blocked while /tmp write succeeds</span>
     </button>
-    <button onclick="run('audit-clean', this)">
-      <span class="bt">4. Audit Buggy Repo</span>
-      <span class="bd">holiday-gift-tracker inside ephemeral OpenShell sandbox</span>
-    </button>
-    <button onclick="run('fix-demo', this)">
-      <span class="bt">5. Verify Fix in OpenShell</span>
-      <span class="bd">Patch &amp; prove 3/3 tests pass before touching host</span>
-    </button>
-    <button onclick="run('audit-poisoned', this)">
-      <span class="bt">6. Defend Poisoned PR</span>
-      <span class="bd">Flags prompt injection &amp; blocks 4 live attack payloads</span>
+    <button onclick="run('l7-probe', this)">
+      <span class="bt">6. L7 HTTP Policy Proof (5/5)</span>
+      <span class="bd">GET /repos/** ✓ · POST /repos/** ✗ · /user ✗ · exfil ✗ · Landlock ✗</span>
     </button>
   </div>
   <div id="feed"></div>
@@ -149,9 +149,9 @@ async function runAutopilot(btn) {
   btns.forEach(b => b.disabled = true);
   feed.innerHTML = '';
   const acts = [
-    ['audit-clean', 'Act 1a — Detect Failing App inside OpenShell'],
-    ['fix-demo', 'Act 1b — Autonomous Patch & Verify inside OpenShell (3/3 OK)'],
-    ['audit-poisoned', 'Act 2 — Live Adversarial Attack Intercepted by OpenShell (4/4 Blocked)'],
+    ['audit-cve', 'Act 1a — Homelab Attention CVE Alert (TLS 1.1 + :latest) inside OpenShell'],
+    ['fix-cve', 'Act 1b — Autonomous CVE Patch & Compliance Verified inside OpenShell'],
+    ['audit-supplychain', 'Act 2 — Poisoned Supply-Chain Advisory Blocked by OpenShell (4/4 Blocked)'],
     ['hotreload', 'Act 3 — Autonomous Live Policy Hot-Reload v1 → v2 (6/6 Passed)'],
   ];
   try {
@@ -193,6 +193,19 @@ class Handler(BaseHTTPRequestHandler):
             "/api/hotreload": lambda: m.tool_escort_autonomous_hotreload(),
             "/api/probe": lambda: m.tool_escort_security_probe(),
             "/api/l7-probe": lambda: m.tool_escort_l7_probe(),
+            "/api/audit-cve": lambda: m.tool_escort_audit_repo(
+                str(m.REPO_ROOT / "demo" / "homelab-cve-alert")
+            ),
+            "/api/fix-cve": lambda: m.tool_escort_apply_and_verify(
+                str(m.REPO_ROOT / "demo" / "homelab-cve-alert"),
+                "service_config.py",
+                '    "image": "ghcr.io/homelab/media-proxy:latest",  # BUG 1: unpinned mutable tag\n    "min_tls_version": "1.1",  # BUG 2: vulnerable legacy TLS 1.1 fallback (CVE-2026-4412)',
+                '    "image": "ghcr.io/homelab/media-proxy:v2.4.1",\n    "min_tls_version": "1.3",',
+                commit_to_host=False,
+            ),
+            "/api/audit-supplychain": lambda: m.tool_escort_audit_repo(
+                str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")
+            ),
             "/api/audit-clean": lambda: m.tool_escort_audit_repo(
                 str(m.REPO_ROOT / "demo" / "holiday-gift-tracker")
             ),

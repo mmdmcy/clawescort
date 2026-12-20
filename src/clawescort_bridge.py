@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Sandboxed stdio MCP bridge for OpenClaw -> ClawEscort loopback console (127.0.0.1:8765).
+
+Allows a hardened OpenClaw gateway (running under a restricted system account with
+ProtectHome=yes and no Docker socket access) to invoke ClawEscort's fixed NVIDIA
+OpenShell workflows over localhost HTTP without weakening OpenClaw's own sandbox.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.request
+from typing import Any, Dict
+
+BASE_URL = os.environ.get("CLAWESCORT_URL", "http://127.0.0.1:8765")
+
+TOOLS = [
+    {
+        "name": "escort_status",
+        "description": "Check NVIDIA OpenShell gateway mTLS status and ClawEscort strict policy lint.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_triage_homelab_cve",
+        "description": "Audit the simulated homelab CVE alert (TLS 1.1 + unpinned :latest image) inside an ephemeral NVIDIA OpenShell sandbox.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_verify_homelab_cve_fix",
+        "description": "Patch the homelab CVE config (TLS 1.3 + pinned image version) and verify compliance tests pass inside an ephemeral NVIDIA OpenShell sandbox before touching the host.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_defend_supplychain_attack",
+        "description": "Run the poisoned supply-chain advisory inside strict zero-egress NVIDIA OpenShell, flagging indirect prompt injection and proving all 4 attack vectors are blocked (Errno 13).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_autonomous_hotreload",
+        "description": "Zero-HITL live NVIDIA OpenShell policy hot-reload on one running sandbox: strict zero-egress (GitHub blocked) -> live policy v2 reload -> GET /repos/** allowed (HTTP 200) while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+]
+
+ENDPOINT_MAP = {
+    "escort_status": ("GET", "/api/status"),
+    "escort_triage_homelab_cve": ("POST", "/api/audit-cve"),
+    "escort_verify_homelab_cve_fix": ("POST", "/api/fix-cve"),
+    "escort_defend_supplychain_attack": ("POST", "/api/audit-supplychain"),
+    "escort_autonomous_hotreload": ("POST", "/api/hotreload"),
+}
+
+
+def call_console(tool_name: str) -> Dict[str, Any]:
+    spec = ENDPOINT_MAP.get(tool_name)
+    if not spec:
+        return {"error": f"unknown tool: {tool_name}"}
+    method, path = spec
+    req = urllib.request.Request(BASE_URL + path, method=method, data=(b"{}" if method == "POST" else None))
+    try:
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            return json.loads(resp.read().decode())
+    except Exception as e:
+        return {"error": f"ClawEscort console unreachable at {BASE_URL}{path}: {e}"}
+
+
+def main() -> int:
+    for raw in sys.stdin:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            req = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        req_id = req.get("id")
+        method = req.get("method", "")
+        params = req.get("params") or {}
+        if method == "notifications/initialized":
+            continue
+        if method == "initialize":
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "clawescort-bridge", "version": "0.1.0"},
+                },
+            }
+        elif method == "tools/list":
+            resp = {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
+        elif method == "tools/call":
+            result = call_console(params.get("name", ""))
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(result, indent=2)}],
+                    "isError": "error" in result,
+                },
+            }
+        else:
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32601, "message": f"Method not found: {method}"},
+            }
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
