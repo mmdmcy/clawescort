@@ -21,6 +21,7 @@ from typing import Any, Dict, List
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clawescort_mcp as m  # noqa: E402
+import homelab_triage as hl  # noqa: E402
 
 HOST = os.environ.get("CLAWESCORT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CLAWESCORT_PORT", "8765"))
@@ -229,7 +230,10 @@ HTML = r"""<!doctype html>
       <span id="s-pol" class="pill idle">v1 strict</span>
     </div>
     <div class="controls">
-      <button class="primary" id="btn-all" onclick="runAll()">Run All 4 Layers</button>
+      <button class="primary" onclick="runOne('homelab/status')">Homelab</button>
+      <button onclick="runOne('homelab/triage')">Triage</button>
+      <button onclick="runOne('homelab/gauntlet')">Gauntlet</button>
+      <button id="btn-all" onclick="runAll()">All 4 Layers</button>
       <button onclick="runOne('secretless')">1. Creds</button>
       <button onclick="runOne('dlp')">2. DLP</button>
       <button onclick="runOne('hotreload')">3. Auto-Revoke</button>
@@ -649,6 +653,18 @@ class Handler(BaseHTTPRequestHandler):
                 body_data = parsed
         slug = body_data.get("repo_slug") or m.DEFAULT_TEST_REPO
         routes = {
+            "/api/homelab/status": ("Homelab Caretaker Status (lmice / linux)", lambda: hl.tool_homelab_status(
+                provider=str(body_data.get("provider") or "auto"),
+                anonymize=bool(body_data.get("anonymize", False)),
+            )),
+            "/api/homelab/triage": ("OpenShell Homelab Alert Triage", lambda: hl.tool_homelab_triage_alert(
+                alert_id=body_data.get("alert_id"),
+                query=body_data.get("query"),
+                allow_host=body_data.get("allow_host"),
+                provider=str(body_data.get("provider") or "auto"),
+                anonymize=bool(body_data.get("anonymize", False)),
+            )),
+            "/api/homelab/gauntlet": ("Clawmas 5-Layer Naughty Elf Gauntlet", lambda: hl.tool_homelab_naughty_elf_gauntlet()),
             "/api/hotreload": ("Zero-Restart Policy v1 → v2 → v3 Auto-Revoke", lambda: m.tool_escort_autonomous_hotreload(slug)),
             "/api/secretless": ("Providers v2 Secretless Credential Injection", lambda: m.tool_escort_secretless_proof()),
             "/api/dlp": ("openshell/regex In-Flight DLP + OCSF Telemetry", lambda: m.tool_escort_dlp_redaction_proof(

@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clawescort_widget as _widget  # noqa: E402
+import homelab_triage as _homelab  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = Path(os.environ.get("CLAWESCORT_STRICT_POLICY", str(REPO_ROOT / "policy" / "clawescort-strict.yaml")))
@@ -1194,10 +1195,57 @@ MCP_TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "homelab_status",
+        "description": "Read live homelab health (auto-uses lmice when installed, falls back to generic Linux checks). Supports anonymize=true for privacy-safe screen recording. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "homelab_triage_alert",
+        "description": "Triage a real homelab alert (failed service, CVE, unpinned GitHub Actions, egress) inside an ephemeral NVIDIA OpenShell sandbox with Landlock + zero-egress (or JIT auto-revoked advisory lookup). Returns diagnosis, safe fix command, boundary proof, and widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "alert_id": {"type": "string", "description": "Optional exact alert ID from homelab_status"},
+                "query": {"type": "string", "description": "Optional search text (e.g. CVE ID, service name, actions)"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during triage and auto-revoked after"},
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "homelab_naughty_elf_gauntlet",
+        "description": "Run the 5-layer Clawmas Naughty Elf Gauntlet inside real NVIDIA OpenShell sandboxes (Landlock LSM, Providers v2 secretless creds, openshell/regex DLP, L7 read-only policy, zero-restart v1->v2->v3 auto-revoke). Returns measured verdicts + animated widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
 ]
 
 
 def _dispatch_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    if name == "homelab_status":
+        return _homelab.tool_homelab_status(
+            provider=str(args.get("provider") or "auto"),
+            anonymize=bool(args.get("anonymize", False)),
+        )
+    if name == "homelab_triage_alert":
+        return _homelab.tool_homelab_triage_alert(
+            alert_id=args.get("alert_id"),
+            query=args.get("query"),
+            allow_host=args.get("allow_host"),
+            provider=str(args.get("provider") or "auto"),
+            anonymize=bool(args.get("anonymize", False)),
+        )
+    if name == "homelab_naughty_elf_gauntlet":
+        return _homelab.tool_homelab_naughty_elf_gauntlet()
     if name == "escort_policy_status":
         return tool_escort_policy_status()
     if name == "escort_security_probe":
@@ -1303,7 +1351,9 @@ def serve_mcp_stdio() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="ClawEscort — OpenClaw + NVIDIA OpenShell MCP Server & CLI")
-    ap.add_argument("--cli", choices=["status", "probe", "secretless", "dlp", "l7-probe", "hotreload", "audit", "fix-demo"], help="Run a CLI action instead of MCP stdio server")
+    ap.add_argument("--cli", choices=["status", "probe", "secretless", "dlp", "l7-probe", "hotreload", "audit", "fix-demo", "homelab-status", "homelab-triage", "gauntlet"], help="Run a CLI action instead of MCP stdio server")
+    ap.add_argument("--anonymize", action="store_true", help="Anonymize hostnames/usernames in homelab output")
+    ap.add_argument("--query", help="Optional alert query for --cli homelab-triage")
     ap.add_argument("--repo", help="Repo path for --cli audit")
     ap.add_argument("--cmd", default="python3 -m unittest -v", help="Test command for --cli audit")
     args = ap.parse_args()
@@ -1324,6 +1374,12 @@ def main() -> int:
         out = tool_escort_l7_probe()
     elif args.cli == "hotreload":
         out = tool_escort_autonomous_hotreload()
+    elif args.cli == "homelab-status":
+        out = _homelab.tool_homelab_status(anonymize=args.anonymize)
+    elif args.cli == "homelab-triage":
+        out = _homelab.tool_homelab_triage_alert(query=args.query, anonymize=args.anonymize)
+    elif args.cli == "gauntlet":
+        out = _homelab.tool_homelab_naughty_elf_gauntlet()
     elif args.cli == "audit":
         out = tool_escort_audit_repo(args.repo or str(REPO_ROOT / "demo" / "homelab-cve-alert"), args.cmd)
     elif args.cli == "fix-demo":

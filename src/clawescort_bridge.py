@@ -19,6 +19,38 @@ BASE_URL = os.environ.get("CLAWESCORT_URL", "http://127.0.0.1:8765")
 
 TOOLS = [
     {
+        "name": "homelab_status",
+        "description": "Read live homelab health (auto-uses lmice when installed, falls back to generic Linux checks). Supports anonymize=true for privacy-safe screen recording. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "homelab_triage_alert",
+        "description": "Triage a real homelab alert (failed service, CVE, unpinned GitHub Actions, egress) inside an ephemeral NVIDIA OpenShell sandbox with Landlock + zero-egress (or JIT auto-revoked advisory lookup). Returns diagnosis, safe fix command, boundary proof, and widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "alert_id": {"type": "string", "description": "Optional exact alert ID from homelab_status"},
+                "query": {"type": "string", "description": "Optional search text (e.g. CVE ID, service name, actions)"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during triage and auto-revoked after"},
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "homelab_naughty_elf_gauntlet",
+        "description": "Run the 5-layer Clawmas Naughty Elf Gauntlet inside real NVIDIA OpenShell sandboxes (Landlock LSM, Providers v2 secretless creds, openshell/regex DLP, L7 read-only policy, zero-restart v1->v2->v3 auto-revoke). Returns measured verdicts + animated widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "escort_policy_status",
         "description": "Check NVIDIA OpenShell gateway mTLS status and ClawEscort strict policy lint.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -157,6 +189,9 @@ TOOLS = [
 ]
 
 ENDPOINT_MAP = {
+    "homelab_status": ("POST", "/api/homelab/status"),
+    "homelab_triage_alert": ("POST", "/api/homelab/triage"),
+    "homelab_naughty_elf_gauntlet": ("POST", "/api/homelab/gauntlet"),
     "escort_policy_status": ("GET", "/api/status"),
     "escort_status": ("GET", "/api/status"),
     "escort_audit_repo": ("POST", "/api/audit-repo"),
@@ -189,7 +224,7 @@ def call_console(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(BASE_URL + path, method=method, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=90) as resp:
+        with urllib.request.urlopen(req, timeout=180) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
         try:
