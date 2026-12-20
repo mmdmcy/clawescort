@@ -8,7 +8,7 @@ tags: openclawchallenge, nvidia, openshell, security
 
 ## What I Built
 
-OpenClaw is great at auditing repos, running skills, and verifying fixes autonomously — which also means a single prompt-injected README or backdoored skill can read host files, dump API keys from `env`, or phone home.
+OpenClaw is great at auditing repos, running skills, and verifying fixes autonomously — which also means a single prompt-injected README or malicious ClawHub skill (like the ClawHavoc wave) can read host files, dump API keys from `env`, or phone home. While **NemoClaw** wraps the entire OpenClaw process inside one long-lived sandbox, `clawescort` lets any existing OpenClaw setup delegate individual untrusted repos, skills, and patches to **throwaway per-task OpenShell sandboxes** that spin up, enforce policy, and self-destruct on exit.
 
 `clawescort` is a stdlib-only MCP server (`src/clawescort_mcp.py`), OpenClaw skill (`skill/SKILL.md`), and live SSE console (`src/clawescort_ui.py`) that isolates untrusted OpenClaw runs using **five real NVIDIA OpenShell `v0.1.11` enforcement layers**:
 
