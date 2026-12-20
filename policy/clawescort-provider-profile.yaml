@@ -1,0 +1,19 @@
+id: clawescort-httpbin
+display_name: ClawEscort HTTPBin
+description: Secretless bearer-token provider profile for ClawEscort OpenShell verification
+category: other
+credentials:
+  - name: api_token
+    description: API token injected out-of-band by OpenShell gateway
+    env_vars: [ESCORT_API_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: Authorization
+endpoints:
+  - host: httpbin.org
+    port: 443
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+binaries:
+  - /usr/bin/curl
