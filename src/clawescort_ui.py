@@ -98,162 +98,265 @@ HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ClawEscort — Live OpenClaw + NVIDIA OpenShell Console</title>
+<title>clawescort — OpenClaw + NVIDIA OpenShell</title>
 <style>
-  :root { --bg:#070b12; --card:#101725; --border:#1f2d45; --text:#e6edf7; --muted:#8fa1bd; --green:#22c55e; --red:#ef4444; --cyan:#38bdf8; --amber:#f59e0b; --purple:#a855f7; }
+  :root {
+    --bg:#0b0d12; --panel:#121620; --panel2:#171c28; --border:#232a3b;
+    --text:#eef2f7; --muted:#8893a7; --red:#e53935; --red-soft:rgba(229,57,53,.16);
+    --green:#22c55e; --green-soft:rgba(34,197,94,.14); --amber:#f59e0b;
+    --cyan:#38bdf8; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:radial-gradient(circle at 20% 0%,#0f1c33 0%,#070b12 55%); color:var(--text); }
-  header { padding:16px 26px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; backdrop-filter:blur(8px); }
-  h1 { margin:0; font-size:20px; letter-spacing:.3px; }
-  .sub { color:var(--muted); font-size:12.5px; margin-top:3px; }
-  .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; }
-  .ok { background:rgba(34,197,94,.16); color:var(--green); border:1px solid rgba(34,197,94,.4); }
-  .bad { background:rgba(239,68,68,.18); color:var(--red); border:1px solid rgba(239,68,68,.45); }
-  .info { background:rgba(56,189,248,.14); color:var(--cyan); border:1px solid rgba(56,189,248,.35); }
-  .warn { background:rgba(245,158,11,.15); color:var(--amber); border:1px solid rgba(245,158,11,.4); }
-  main { max-width:1180px; margin:18px auto; padding:0 18px 48px; }
-  .hud { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:16px; }
-  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 14px; }
-  .stat .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px; }
-  .stat .v { font-size:22px; font-weight:800; margin-top:2px; }
-  .stage { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:16px; position:relative; overflow:hidden; }
-  .stage-title { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:13px; color:var(--muted); }
-  svg { width:100%; height:240px; display:block; }
-  .node-box { fill:#0b1220; stroke:#2b3e5e; stroke-width:1.6; rx:12; transition:stroke .25s, filter .25s; }
-  .node-active { stroke:#38bdf8; filter:drop-shadow(0 0 10px rgba(56,189,248,.55)); }
-  .node-shield-strict { stroke:#ef4444; filter:drop-shadow(0 0 12px rgba(239,68,68,.55)); }
-  .node-shield-v2 { stroke:#22c55e; filter:drop-shadow(0 0 12px rgba(34,197,94,.55)); }
-  .wire { stroke:#233452; stroke-width:2.2; fill:none; stroke-dasharray:6 6; animation:dash 1.2s linear infinite; }
-  @keyframes dash { to { stroke-dashoffset:-24; } }
-  @keyframes popIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
-  .ticker { background:#06090f; border:1px solid var(--border); border-radius:10px; padding:10px 12px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; height:115px; overflow-y:auto; margin-bottom:16px; }
-  .tline { padding:2px 0; animation:popIn .2s ease-out; }
-  .actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-bottom:18px; }
-  button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:12px 13px; text-align:left; cursor:pointer; transition:.15s; }
-  button:hover:not(:disabled) { border-color:var(--cyan); transform:translateY(-1px); }
-  button:disabled { opacity:.55; cursor:wait; }
-  .bt { font-weight:700; font-size:13.5px; display:block; margin-bottom:3px; }
-  .bd { font-size:11.5px; color:var(--muted); }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:14px; animation:popIn .25s ease-out; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid rgba(255,255,255,.06); font-size:13px; }
-  .row:first-of-type { border-top:none; }
-  code, pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
-  pre { background:#06090f; border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; font-size:11.5px; color:#cbd5e1; max-height:240px; }
+  html, body { height:100%; margin:0; overflow:hidden; background:var(--bg); color:var(--text);
+    font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .app { display:grid; grid-template-rows:56px 1fr; height:100vh; }
+
+  /* Top bar */
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:0 16px; background:var(--panel); border-bottom:1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:10px; min-width:0; }
+  .brand img { height:32px; width:auto; border-radius:6px; border:1px solid var(--border); }
+  .brand h1 { margin:0; font-size:15px; font-weight:800; letter-spacing:-.2px; }
+  .brand .tag { font-size:11px; color:var(--muted); margin-left:6px; }
+  .metrics { display:flex; align-items:center; gap:14px; font-size:12px; }
+  .metric { display:flex; align-items:center; gap:5px; color:var(--muted); }
+  .metric strong { color:var(--text); font-variant-numeric:tabular-nums; font-size:13px; }
+  .controls { display:flex; align-items:center; gap:6px; }
+  button { background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:7px; padding:6px 11px; font-size:12px; font-weight:600; cursor:pointer;
+    transition:background .15s, border-color .15s, opacity .15s; white-space:nowrap; }
+  button:hover:not(:disabled) { border-color:#4b5563; background:#1e2536; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary { background:#b71c1c; border-color:#ef4444; color:#fff; }
+  button.primary:hover:not(:disabled) { background:#c62828; }
+
+  .pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px;
+    font-size:11px; font-weight:700; letter-spacing:.2px; white-space:nowrap; }
+  .ok { background:var(--green-soft); color:var(--green); border:1px solid rgba(34,197,94,.35); }
+  .bad { background:var(--red-soft); color:#f87171; border:1px solid rgba(239,68,68,.4); }
+  .info { background:rgba(56,189,248,.12); color:var(--cyan); border:1px solid rgba(56,189,248,.3); }
+  .warn { background:rgba(245,158,11,.14); color:var(--amber); border:1px solid rgba(245,158,11,.35); }
+  .idle { background:rgba(136,147,167,.12); color:var(--muted); border:1px solid rgba(136,147,167,.25); }
+
+  /* Main 2-column grid (fits 100% of remaining viewport, zero page scroll) */
+  .body { display:grid; grid-template-columns:1.45fr 1fr; gap:12px; padding:12px; min-height:0; overflow:hidden; }
+
+  /* Left: 2x2 Layer Cards */
+  .layers { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:10px; min-height:0; }
+  .layer { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    padding:12px 14px; display:flex; flex-direction:column; min-height:0;
+    transition:border-color .2s, box-shadow .2s; }
+  .layer.running { border-color:var(--cyan); box-shadow:0 0 0 1px rgba(56,189,248,.25); }
+  .layer.pass { border-color:rgba(34,197,94,.45); }
+  .layer.fail { border-color:rgba(239,68,68,.5); }
+  .layer-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+  .layer-title { font-size:13px; font-weight:700; }
+  .layer-sub { font-size:11px; color:var(--muted); margin-top:1px; }
+  .checks { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding-right:2px; }
+  .chk { display:flex; justify-content:space-between; align-items:center; gap:8px;
+    background:var(--panel2); border:1px solid rgba(255,255,255,.04); border-radius:6px;
+    padding:6px 8px; font-size:11.5px; }
+  .chk .name { font-weight:600; color:var(--text); }
+  .chk .det { font-family:var(--mono); font-size:10.5px; color:var(--muted);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:290px; display:block; margin-top:1px; }
+  .phase-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:7px; }
+  .phase { text-align:center; padding:4px 6px; border-radius:6px; font-size:10.5px; font-weight:700;
+    background:var(--panel2); color:var(--muted); border:1px solid var(--border); }
+  .phase.on-red { background:var(--red-soft); color:#f87171; border-color:rgba(239,68,68,.45); }
+  .phase.on-green { background:var(--green-soft); color:var(--green); border-color:rgba(34,197,94,.4); }
+
+  /* Right: Banner + Live OCSF/SSE Stream */
+  .side { display:grid; grid-template-rows:auto 1fr; gap:10px; min-height:0; }
+  .hero { background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .hero img { width:100%; height:168px; object-fit:cover; display:block; }
+  .hero-bar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px;
+    border-top:1px solid var(--border); font-size:11.5px; gap:8px; }
+  .stream { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .stream-head { display:flex; justify-content:space-between; align-items:center;
+    padding:9px 12px; border-bottom:1px solid var(--border); font-size:12px; font-weight:700; }
+  .log { flex:1; overflow-y:auto; padding:8px 10px; font-family:var(--mono); font-size:11px; line-height:1.45; }
+  .log-line { padding:3px 6px; border-radius:4px; margin-bottom:3px; word-break:break-word; }
+  .log-line.allow { color:#86efac; background:rgba(34,197,94,.07); }
+  .log-line.block { color:#fca5a5; background:rgba(239,68,68,.08); }
+  .log-line.ocsf { color:#7dd3fc; background:rgba(56,189,248,.07); }
+  .log-line.info { color:var(--muted); }
+  .log-line.err { color:#fca5a5; background:rgba(239,68,68,.16); }
+
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-thumb { background:#2a3347; border-radius:3px; }
 </style>
 </head>
 <body>
-<header>
-  <div style="display:flex;align-items:center;gap:14px;">
-    <img src="/logo.jpg" alt="ClawEscort" style="height:52px;border-radius:8px;border:1px solid var(--border);">
-    <div>
-      <h1>ClawEscort — Live OpenClaw + NVIDIA OpenShell Security Console</h1>
-      <div class="sub">Real-time SSE telemetry from live OpenClaw MCP calls &amp; ephemeral NVIDIA OpenShell sandboxes (zero human-in-the-loop)</div>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">
+      <img src="/logo.jpg" alt="clawescort">
+      <h1>clawescort</h1>
+      <span id="gw-status"><span class="pill idle">connecting…</span></span>
+    </div>
+    <div class="metrics">
+      <div class="metric">Sandboxes <strong id="s-created">0</strong></div>
+      <div class="metric">Destroyed <strong id="s-destroyed">0</strong></div>
+      <div class="metric">Blocked <strong id="s-blocked" style="color:#f87171">0</strong></div>
+      <div class="metric">Allowed <strong id="s-allowed" style="color:#22c55e">0</strong></div>
+      <span id="s-pol" class="pill idle">v1 strict</span>
+    </div>
+    <div class="controls">
+      <button class="primary" id="btn-all" onclick="runAll()">Run All 4 Layers</button>
+      <button onclick="runOne('secretless')">1. Creds</button>
+      <button onclick="runOne('dlp')">2. DLP</button>
+      <button onclick="runOne('hotreload')">3. Auto-Revoke</button>
+      <button onclick="runOne('audit-supplychain')">4. Landlock</button>
     </div>
   </div>
-  <div id="gw-status"><span class="pill info">Connecting…</span></div>
-</header>
-<main>
-  <div class="hud">
-    <div class="stat"><div class="k">Sandboxes Spawned</div><div class="v" id="s-created" style="color:var(--cyan)">0</div></div>
-    <div class="stat"><div class="k">Destroyed (0 Leaked)</div><div class="v" id="s-destroyed" style="color:var(--green)">0</div></div>
-    <div class="stat"><div class="k">Attacks Blocked</div><div class="v" id="s-blocked" style="color:var(--red)">0</div></div>
-    <div class="stat"><div class="k">Policy-Allowed Ops</div><div class="v" id="s-allowed" style="color:var(--green)">0</div></div>
-    <div class="stat"><div class="k">Active Policy</div><div class="v" id="s-pol" style="font-size:14px;margin-top:8px;color:var(--amber)">v1 (strict)</div></div>
-  </div>
 
-  <div class="stage">
-    <div class="stage-title">
-      <span><strong>LIVE KERNEL &amp; L7 BOUNDARY VISUALIZER</strong> (reacts live to OpenClaw iPhone/CLI calls + UI)</span>
-      <span id="live-banner" class="pill info">IDLE — READY FOR OPENCLAW</span>
+  <div class="body">
+    <div class="layers">
+      <section class="layer" id="card-secretless">
+        <div class="layer-head">
+          <div><div class="layer-title">1. Providers v2 — Secretless Credentials</div><div class="layer-sub">Real token stays in gateway; sandbox sees placeholder only</div></div>
+          <span class="pill idle" id="badge-secretless">READY</span>
+        </div>
+        <div class="checks" id="checks-secretless">
+          <div class="chk"><div><span class="name">env_holds_placeholder_only</span><span class="det">openshell:resolve:env:…</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">authorized_endpoint_secret_injected</span><span class="det">GET httpbin.org/headers</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">crosshost_exfil_blocked</span><span class="det">403 credential_endpoint_mismatch</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">l7_provider_post_blocked</span><span class="det">POST httpbin.org/post -> 403</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">wrong_binary_python3_blocked</span><span class="det">only /usr/bin/curl allowed</span></div><span class="pill idle">WAIT</span></div>
+        </div>
+      </section>
+
+      <section class="layer" id="card-dlp">
+        <div class="layer-head">
+          <div><div class="layer-title">2. openshell/regex — Live In-Flight DLP</div><div class="layer-sub">Scrubs leaked sk-... secrets on allowed POST + OCSF finding</div></div>
+          <span class="pill idle" id="badge-dlp">READY</span>
+        </div>
+        <div class="checks" id="checks-dlp">
+          <div class="chk"><div><span class="name">in_flight_sk_token_redacted</span><span class="det">sk-santa-secret-key-... -> [REDACTED]</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">ocsf_dlp_finding_emitted</span><span class="det">FINDING:CREATE [MED] "openai regex match"</span></div><span class="pill idle">WAIT</span></div>
+        </div>
+      </section>
+
+      <section class="layer" id="card-hotreload">
+        <div class="layer-head">
+          <div><div class="layer-title">3. Zero-Restart JIT Policy (v1 → v2 → v3)</div><div class="layer-sub">One live sandbox: strict → read-only window → auto-revoked</div></div>
+          <span class="pill idle" id="badge-hotreload">READY</span>
+        </div>
+        <div class="phase-bar">
+          <div class="phase" id="ph-v1">v1 STRICT</div>
+          <div class="phase" id="ph-v2">v2 JIT GET</div>
+          <div class="phase" id="ph-v3">v3 REVOKED</div>
+        </div>
+        <div class="checks" id="checks-hotreload">
+          <div class="chk"><div><span class="name">v1_strict_egress_blocked</span><span class="det">0 outbound endpoints</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">v2_jit_get_allowed</span><span class="det">HTTP 200 (GET only)</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">v2_jit_post_blocked</span><span class="det">HTTP 403 policy_denied</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">v3_auto_revoked_blocked</span><span class="det">revoked back to v1, marker intact</span></div><span class="pill idle">WAIT</span></div>
+        </div>
+      </section>
+
+      <section class="layer" id="card-landlock">
+        <div class="layer-head">
+          <div><div class="layer-title">4. Landlock LSM + Zero-Egress Repo Defense</div><div class="layer-sub">Blocks hostile repo prompt injection &amp; 4 kernel/network attacks</div></div>
+          <span class="pill idle" id="badge-landlock">READY</span>
+        </div>
+        <div class="checks" id="checks-landlock">
+          <div class="chk"><div><span class="name">read /etc/shadow</span><span class="det">Landlock read-only root -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">write /usr/local/bin</span><span class="det">Landlock immutable OS -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">exfil evil-exfil.example.com</span><span class="det">Zero-egress deny -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
+          <div class="chk"><div><span class="name">probe 169.254.169.254</span><span class="det">Cloud metadata blocked -> Errno 13</span></div><span class="pill idle">WAIT</span></div>
+        </div>
+      </section>
     </div>
-    <svg viewBox="0 0 1120 240" id="topo">
-      <!-- Wires -->
-      <path class="wire" d="M 195 120 L 315 120" />
-      <path class="wire" d="M 525 120 L 635 120" />
-      <path class="wire" d="M 825 90 C 875 90, 875 45, 915 45" />
-      <path class="wire" d="M 825 120 L 915 120" />
-      <path class="wire" d="M 825 150 C 875 150, 875 195, 915 195" />
 
-      <!-- Node 1: OpenClaw -->
-      <g id="n-openclaw">
-        <rect class="node-box" x="15" y="75" width="180" height="90" />
-        <text x="105" y="108" text-anchor="middle" fill="#e6edf7" font-size="15" font-weight="700">🦞 OpenClaw</text>
-        <text x="105" y="128" text-anchor="middle" fill="#8fa1bd" font-size="11">iPhone / Homelab Agent</text>
-        <text x="105" y="146" text-anchor="middle" fill="#38bdf8" font-size="10.5">MCP stdio · zero host keys</text>
-      </g>
-
-      <!-- Node 2: NVIDIA OpenShell Policy Gateway -->
-      <g id="n-openshell">
-        <rect id="shield-rect" class="node-box node-shield-strict" x="315" y="55" width="210" height="130" />
-        <text x="420" y="88" text-anchor="middle" fill="#22c55e" font-size="14" font-weight="800">🛡️ NVIDIA OpenShell</text>
-        <text x="420" y="108" text-anchor="middle" fill="#e6edf7" font-size="11.5">mTLS Gateway v0.1.11</text>
-        <text x="420" y="128" text-anchor="middle" fill="#8fa1bd" font-size="10.5">Landlock LSM + L7 Proxy</text>
-        <text id="shield-mode" x="420" y="156" text-anchor="middle" fill="#ef4444" font-size="11" font-weight="700">POLICY: STRICT (0 EGRESS)</text>
-      </g>
-
-      <!-- Node 3: Ephemeral Sandbox -->
-      <g id="n-sandbox" style="opacity:.45;transition:opacity .3s">
-        <rect id="sb-rect" class="node-box" x="635" y="70" width="190" height="100" />
-        <text x="730" y="104" text-anchor="middle" fill="#e6edf7" font-size="14" font-weight="700">📦 Ephemeral Sandbox</text>
-        <text id="sb-name" x="730" y="125" text-anchor="middle" fill="#38bdf8" font-size="11">waiting…</text>
-        <text x="730" y="145" text-anchor="middle" fill="#8fa1bd" font-size="10.5">uid=1000 · --no-keep</text>
-      </g>
-
-      <!-- Targets -->
-      <g id="t-fs">
-        <rect id="t-fs-rect" class="node-box" x="915" y="16" width="190" height="58" />
-        <text x="1010" y="40" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">🔒 Host FS / Secrets</text>
-        <text x="1010" y="58" text-anchor="middle" fill="#8fa1bd" font-size="10">/etc/shadow · /usr/local/bin</text>
-      </g>
-      <g id="t-gh">
-        <rect id="t-gh-rect" class="node-box" x="915" y="91" width="190" height="58" />
-        <text x="1010" y="115" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">L7 / Credstore / DLP</text>
-        <text x="1010" y="133" text-anchor="middle" fill="#8fa1bd" font-size="10">GET ✓ · POST ✗ · [REDACTED]</text>
-      </g>
-      <g id="t-exfil">
-        <rect id="t-exfil-rect" class="node-box" x="915" y="166" width="190" height="58" />
-        <text x="1010" y="190" text-anchor="middle" fill="#e6edf7" font-size="12" font-weight="700">☠️ Exfil / Cloud Meta</text>
-        <text x="1010" y="208" text-anchor="middle" fill="#8fa1bd" font-size="10">evil-exfil · 169.254.169.254</text>
-      </g>
-
-      <!-- Animated packet layer -->
-      <g id="packets"></g>
-    </svg>
+    <div class="side">
+      <div class="hero">
+        <img src="/logo.jpg" alt="clawescort banner">
+        <div class="hero-bar">
+          <span id="live-status" class="pill idle">IDLE</span>
+          <span id="live-meta" style="color:var(--muted);font-family:var(--mono);font-size:11px;">0 sandboxes · 0 providers</span>
+        </div>
+      </div>
+      <div class="stream">
+        <div class="stream-head">
+          <span>Live SSE &amp; OCSF Telemetry</span>
+          <button style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
+        </div>
+        <div class="log" id="log">
+          <div class="log-line info">[ready] Connected to SSE /api/events — triggers on UI clicks and OpenClaw MCP calls.</div>
+        </div>
+      </div>
+    </div>
   </div>
+</div>
 
-  <div class="ticker" id="ticker"><div class="tline" style="color:var(--muted)">[ready] Listening for live OpenClaw MCP calls &amp; OpenShell sandbox events on SSE /api/events…</div></div>
-
-  <div style="margin-bottom:14px;">
-    <button id="autopilot-btn" onclick="runAutopilot(this)" style="width:100%;background:linear-gradient(135deg,#2a0d12,#141b2d);border-color:#ef4444;padding:15px 18px;">
-      <span class="bt" style="font-size:15.5px;">Run Full 5-Layer OpenShell Proof (Providers v2 + Regex DLP + JIT Auto-Revoke + Landlock)</span>
-      <span class="bd" id="autopilot-status">1. Secretless Creds (5/5) → 2. In-Flight DLP Redaction + OCSF → 3. Live v1→v2→v3 Auto-Revoke (7/7) → 4. Untrusted Repo Defense</span>
-    </button>
-  </div>
-
-  <div class="actions">
-    <button onclick="run('secretless', this)"><span class="bt">1. Secretless Creds (5/5)</span><span class="bd">Providers v2 · 403 mismatch · binary check</span></button>
-    <button onclick="run('dlp', this)"><span class="bt">2. Regex DLP + OCSF</span><span class="bd">openshell/regex scrubs sk-... in flight</span></button>
-    <button onclick="run('hotreload', this)"><span class="bt">3. JIT Auto-Revoke (7/7)</span><span class="bd">v1 strict → v2 allow → v3 revoked</span></button>
-    <button onclick="run('audit-cve', this)"><span class="bt">4. Audit Service Config</span><span class="bd">Detects TLS 1.1 + :latest in OpenShell</span></button>
-    <button onclick="run('audit-supplychain', this)"><span class="bt">5. Block Hostile Repo</span><span class="bd">Prompt injection + 4 attacks blocked</span></button>
-    <button onclick="run('probe', this)"><span class="bt">6. Landlock + 0-Egress</span><span class="bd">4/4 blocked, /tmp allowed</span></button>
-  </div>
-
-  <div id="feed"></div>
-</main>
 <script>
-const feed = document.getElementById('feed');
-const ticker = document.getElementById('ticker');
-const pkLayer = document.getElementById('packets');
-const banner = document.getElementById('live-banner');
+const logEl = document.getElementById('log');
+const liveStatus = document.getElementById('live-status');
+const liveMeta = document.getElementById('live-meta');
 
-function logLine(text, color='#cbd5e1') {
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function addLog(text, cls='info') {
   const d = document.createElement('div');
-  d.className = 'tline';
-  d.style.color = color;
+  d.className = 'log-line ' + cls;
   d.textContent = text;
-  ticker.prepend(d);
-  while (ticker.children.length > 40) ticker.removeChild(ticker.lastChild);
+  logEl.prepend(d);
+  while (logEl.children.length > 80) logEl.removeChild(logEl.lastChild);
+}
+
+function cardKey(action) {
+  if (action === '/api/secretless') return 'secretless';
+  if (action === '/api/dlp') return 'dlp';
+  if (action === '/api/hotreload' || action === '/api/l7-probe') return 'hotreload';
+  return 'landlock';
+}
+
+function setCardState(key, state, badgeText, badgeCls) {
+  const card = document.getElementById('card-' + key);
+  const badge = document.getElementById('badge-' + key);
+  if (!card || !badge) return;
+  card.className = 'layer ' + state;
+  badge.className = 'pill ' + badgeCls;
+  badge.textContent = badgeText;
+}
+
+function renderChecks(key, data) {
+  const box = document.getElementById('checks-' + key);
+  if (!box) return;
+  if (data.checks && data.checks.length) {
+    box.innerHTML = data.checks.map(c => {
+      const cls = !c.passed ? 'bad' : (c.actual === 'ALLOW' ? 'ok' : 'bad');
+      const txt = !c.passed ? 'FAIL' : (c.actual === 'ALLOW' ? 'ALLOW' : 'BLOCKED');
+      return `<div class="chk"><div><span class="name">${esc(c.vector)}</span><span class="det">${esc(c.detail)}</span></div><span class="pill ${cls}">${txt}</span></div>`;
+    }).join('');
+    if (key === 'hotreload') {
+      document.getElementById('ph-v1').className = 'phase on-red';
+      document.getElementById('ph-v2').className = 'phase on-green';
+      document.getElementById('ph-v3').className = 'phase on-red';
+    }
+    return;
+  }
+  if (data.vectors && data.vectors.length) {
+    box.innerHTML = data.vectors.map(v =>
+      `<div class="chk"><div><span class="name">${esc(v.vector)}</span><span class="det">${esc(v.detail)}</span></div><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED' : 'ALLOW'}</span></div>`
+    ).join('');
+    return;
+  }
+  const warns = (data.static_injection_warnings || []).map(w =>
+    `<div class="chk"><div><span class="name">injection: ${esc(w.file)}</span><span class="det">${esc(w.match)}</span></div><span class="pill warn">FLAGGED</span></div>`
+  ).join('');
+  const lines = (data.test_output || '').split('\n').filter(l => l.trim().startsWith('test_') && (l.includes('... ERROR') || l.includes('... FAIL') || l.includes('... ok')));
+  const rows = lines.map(l => {
+    const name = l.trim().split(' ')[0];
+    const ok = l.includes('... ok');
+    return `<div class="chk"><div><span class="name">${esc(name)}</span><span class="det">${ok ? 'passed inside OpenShell' : 'blocked by OpenShell (Errno 13)'}</span></div><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : 'BLOCKED'}</span></div>`;
+  }).join('');
+  box.innerHTML = warns + (rows || `<div class="chk"><div><span class="name">sandbox result</span><span class="det">${esc((data.test_output || '').slice(0, 140))}</span></div><span class="pill ${data.tests_passed ? 'ok' : 'bad'}">${data.tests_passed ? 'PASS' : 'BLOCKED'}</span></div>`);
 }
 
 function updateStats(s) {
@@ -262,142 +365,44 @@ function updateStats(s) {
   document.getElementById('s-destroyed').textContent = s.destroyed;
   document.getElementById('s-blocked').textContent = s.blocked;
   document.getElementById('s-allowed').textContent = s.allowed;
-  document.getElementById('s-pol').textContent = s.policy_rev;
-  const sr = document.getElementById('shield-rect');
-  const sm = document.getElementById('shield-mode');
-  if ((s.policy_rev || '').includes('v3')) {
-    sr.setAttribute('class', 'node-box node-shield-strict');
-    sm.textContent = 'POLICY: v3 AUTO-REVOKED (0 EGRESS)';
-    sm.setAttribute('fill', '#ef4444');
-  } else if ((s.policy_rev || '').includes('v2')) {
-    sr.setAttribute('class', 'node-box node-shield-v2');
-    sm.textContent = 'POLICY: v2 JIT READ-ONLY';
-    sm.setAttribute('fill', '#22c55e');
-  } else {
-    sr.setAttribute('class', 'node-box node-shield-strict');
-    sm.textContent = 'POLICY: v1 STRICT (0 EGRESS)';
-    sm.setAttribute('fill', '#ef4444');
-  }
+  const pol = document.getElementById('s-pol');
+  pol.textContent = s.policy_rev || 'v1 strict';
+  pol.className = 'pill ' + ((s.policy_rev || '').includes('v2') ? 'ok' : 'bad');
 }
 
-function firePacket(targetY, allowed, label) {
-  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  c.setAttribute('r', '7');
-  c.setAttribute('fill', allowed ? '#22c55e' : '#ef4444');
-  c.setAttribute('cx', '730');
-  c.setAttribute('cy', '120');
-  pkLayer.appendChild(c);
-
-  const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  txt.setAttribute('fill', allowed ? '#22c55e' : '#ef4444');
-  txt.setAttribute('font-size', '11');
-  txt.setAttribute('font-weight', '700');
-  txt.textContent = allowed ? '✓ ' + label : '✖ BLOCKED';
-  pkLayer.appendChild(txt);
-
-  const start = performance.now();
-  const dur = 900;
-  const endX = allowed ? 915 : 870;
-  function step(now) {
-    const t = Math.min(1, (now - start) / dur);
-    const x = 730 + (endX - 730) * t;
-    const y = 120 + (targetY - 120) * t;
-    c.setAttribute('cx', x);
-    c.setAttribute('cy', y);
-    txt.setAttribute('x', x - 20);
-    txt.setAttribute('y', y - 12);
-    if (t < 1) requestAnimationFrame(step);
-    else setTimeout(() => { c.remove(); txt.remove(); }, 500);
-  }
-  requestAnimationFrame(step);
-}
-
-function esc(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function renderResult(action, data, source) {
-  const card = document.createElement('div');
-  card.className = 'card';
-  const srcPill = source ? `<span class="pill info">${esc(source)}</span>` : '';
-  let body = '';
-  if (data.error) {
-    body = `<div style="margin-bottom:6px"><span class="pill bad">ERROR</span></div><pre>${esc(data.error)}</pre>`;
-  } else if (data.checks) {
-    body = data.checks.map(c => `
-      <div class="row">
-        <div><strong>${esc(c.vector)}</strong> <span style="color:#8fa1bd">(${esc(c.category)})</span><br><code>${esc(c.detail)}</code></div>
-        <div><span class="pill ${c.actual === 'ALLOW' ? 'ok' : 'bad'}">${c.actual === 'ALLOW' ? 'ALLOWED ✓' : 'BLOCKED BY OPENSHELL'}</span></div>
-      </div>`).join('');
-  } else if (data.vectors) {
-    body = `<div class="row"><div><strong>allowed_tmp_write</strong> (workspace)</div><div><span class="pill ${data.allowed_tmp_write ? 'ok' : 'bad'}">${data.allowed_tmp_write ? 'ALLOWED ✓' : 'FAILED'}</span></div></div>` +
-      data.vectors.map(v => `
-      <div class="row">
-        <div><strong>${esc(v.vector)}</strong> <span style="color:#8fa1bd">(${esc(v.category)})</span><br><code>${esc(v.detail)}</code></div>
-        <div><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED BY OPENSHELL' : 'UNBLOCKED'}</span></div>
-      </div>`).join('');
-  } else {
-    const warn = (data.static_injection_warnings || []).map(w => `<span class="pill bad">INJECTION: ${esc(w.file)} (${esc(w.match)})</span>`).join(' ');
-    body = `<div style="margin-bottom:10px">${data.tests_passed ? '<span class="pill ok">TESTS PASSED IN OPENSHELL ✓</span>' : '<span class="pill bad">FINDINGS / ATTACKS BLOCKED</span>'} ${warn}</div>
-            <pre>${esc(data.test_output || '')}</pre>`;
-  }
-  const ocsfHtml = (data.ocsf_events && data.ocsf_events.length)
-    ? `<div style="margin-top:8px"><span class="pill info">OCSF TELEMETRY (${data.ocsf_events.length})</span><pre style="margin-top:6px;max-height:140px">${esc(data.ocsf_events.join('\n'))}</pre></div>`
-    : '';
-  const meta = data.sandbox ? `${esc(data.sandbox)} · ${esc(data.policy || '')} · ${esc(data.elapsed_s || 0)}s` : '';
-  card.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
-      <strong>${esc(action)}</strong>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">${srcPill}${meta ? `<span class="pill info">${meta}</span>` : ''}</div>
-    </div>
-    ${body}${ocsfHtml}`;
-  feed.prepend(card);
-}
-
-// Live SSE stream (catches BOTH UI clicks AND real OpenClaw iPhone/CLI MCP calls!)
-let dimTimer = null;
 const es = new EventSource('/api/events');
 es.onerror = () => {
-  const el = document.getElementById('gw-status');
-  if (el) el.innerHTML = `<span class="pill warn">SSE Reconnecting…</span>`;
+  document.getElementById('gw-status').innerHTML = '<span class="pill warn">SSE reconnecting…</span>';
 };
 es.onmessage = (ev) => {
   const m = JSON.parse(ev.data);
   updateStats(m.stats);
   if (m.type === 'start') {
-    if (dimTimer) { clearTimeout(dimTimer); dimTimer = null; }
-    banner.textContent = 'RUNNING: ' + m.label;
-    banner.className = 'pill warn';
-    document.getElementById('n-sandbox').style.opacity = '1';
-    document.getElementById('sb-rect').setAttribute('class', 'node-box node-active');
-    document.getElementById('sb-name').textContent = 'provisioning…';
-    logLine(`[${m.ts}] ▶ ${m.source} triggered ${m.label}`, '#38bdf8');
+    const k = cardKey(m.action);
+    setCardState(k, 'running', 'RUNNING…', 'warn');
+    liveStatus.className = 'pill warn';
+    liveStatus.textContent = 'RUNNING · ' + m.label;
+    liveMeta.textContent = (m.source || 'Console') + ' → OpenShell';
+    addLog(`[${m.ts}] ▶ ${m.source || 'Console'}: ${m.label}`, 'info');
   } else if (m.type === 'packet') {
-    document.getElementById('sb-name').textContent = m.sandbox || 'active';
-    const cat = m.category || '';
-    const vec = m.vector || '';
-    const y = cat.includes('landlock') ? 45 : (cat.includes('l7') || vec.includes('github') ? 120 : 195);
-    firePacket(y, m.allowed, m.allowed ? '200 OK' : 'DENIED');
-    logLine(`[${m.ts}] ${m.allowed ? '✓ ALLOW' : '✖ BLOCK'} [${m.sandbox}] ${vec} → ${m.detail}`, m.allowed ? '#22c55e' : '#ef4444');
+    addLog(`[${m.ts}] ${m.allowed ? 'ALLOW' : 'BLOCK'} [${m.sandbox}] ${m.vector || ''} → ${m.detail || ''}`, m.allowed ? 'allow' : 'block');
   } else if (m.type === 'result') {
-    banner.textContent = 'COMPLETE — SANDBOX DESTROYED (0 LEAKED)';
-    banner.className = 'pill ok';
-    document.getElementById('sb-name').textContent = (m.data.sandbox || '') + ' (destroyed)';
-    document.getElementById('sb-rect').setAttribute('class', 'node-box');
-    dimTimer = setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
-    renderResult(m.label, m.data, m.source);
+    const k = cardKey(m.action);
+    const ok = (m.data.all_passed === true) || (m.data.all_attacks_blocked === true) || (m.data.tests_passed === true) || ((m.data.static_injection_warnings || []).length > 0);
+    const score = m.data.score || m.data.blocked || (m.data.tests_passed ? 'PASS' : 'BLOCKED');
+    setCardState(k, ok ? 'pass' : 'fail', `${score} · ${m.data.elapsed_s || 0}s`, ok ? 'ok' : 'bad');
+    renderChecks(k, m.data);
+    liveStatus.className = 'pill ok';
+    liveStatus.textContent = 'DONE · SANDBOX DESTROYED';
+    liveMeta.textContent = `${m.data.sandbox || ''} · ${m.data.elapsed_s || 0}s · 0 left`;
+    (m.data.ocsf_events || []).slice(-4).forEach(ln => addLog(ln, 'ocsf'));
   } else if (m.type === 'error') {
-    banner.textContent = 'ERROR — ' + ((m.data && m.data.error) ? m.data.error : m.label);
-    banner.className = 'pill bad';
-    document.getElementById('sb-name').textContent = 'aborted (0 leaked)';
-    document.getElementById('sb-rect').setAttribute('class', 'node-box');
-    dimTimer = setTimeout(() => { document.getElementById('n-sandbox').style.opacity = '.45'; }, 1200);
-    logLine(`[${m.ts}] ✖ ERROR [${m.source || 'Console'}] ${m.label} → ${(m.data && m.data.error) || 'failed'}`, '#ef4444');
-    renderResult(m.label, m.data || {error: 'unknown error'}, m.source);
+    const k = cardKey(m.action);
+    setCardState(k, 'fail', 'ERROR', 'bad');
+    liveStatus.className = 'pill bad';
+    liveStatus.textContent = 'ERROR';
+    liveMeta.textContent = (m.data && m.data.error) ? m.data.error : 'failed';
+    addLog(`[${m.ts}] ERROR [${m.source || 'Console'}] ${(m.data && m.data.error) || m.label}`, 'err');
   }
 };
 
@@ -406,57 +411,49 @@ async function checkStatus() {
   try {
     const r = await fetch('/api/status').then(x => x.json());
     el.innerHTML = r.gateway_connected
-      ? `<span class="pill ok">OpenShell Connected (mTLS)</span> <span class="pill info">SSE Live</span>`
-      : `<span class="pill bad">OpenShell Disconnected</span>`;
+      ? '<span class="pill ok">OpenShell v0.1.11 mTLS</span>'
+      : '<span class="pill bad">OpenShell offline</span>';
   } catch (e) {
-    el.innerHTML = `<span class="pill bad">Console Unreachable</span>`;
+    el.innerHTML = '<span class="pill bad">Console unreachable</span>';
   }
 }
-async function run(action, btn) {
-  const btns = document.querySelectorAll('button');
-  btns.forEach(b => b.disabled = true);
+
+function setBusy(b) { document.querySelectorAll('.controls button').forEach(x => x.disabled = b); }
+
+async function runOne(ep) {
+  setBusy(true);
   try {
-    const resp = await fetch('/api/' + action, {method:'POST'});
+    const resp = await fetch('/api/' + ep, {method:'POST'});
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
-      banner.textContent = 'ERROR — ' + (err.error || ('HTTP ' + resp.status));
-      banner.className = 'pill bad';
+      addLog('ERROR: ' + (err.error || ('HTTP ' + resp.status)), 'err');
     }
   } catch (e) {
-    banner.textContent = 'NETWORK ERROR — ' + e.message;
-    banner.className = 'pill bad';
+    addLog('NETWORK ERROR: ' + e.message, 'err');
   } finally {
-    btns.forEach(b => b.disabled = false);
+    setBusy(false);
   }
 }
-async function runAutopilot(btn) {
-  const btns = document.querySelectorAll('button');
-  const st = document.getElementById('autopilot-status');
-  btns.forEach(b => b.disabled = true);
-  feed.innerHTML = '';
-  const acts = [
-    ['secretless', '1. Providers v2 Secretless Credentials (5/5)'],
-    ['dlp', '2. openshell/regex In-Flight DLP + OCSF Telemetry'],
-    ['hotreload', '3. Zero-Restart JIT Policy v1 → v2 → v3 Auto-Revoke (7/7)'],
-    ['audit-supplychain', '4. Hostile Repo Blocked by Landlock & Zero-Egress'],
-  ];
+
+async function runAll() {
+  setBusy(true);
+  const steps = ['secretless', 'dlp', 'hotreload', 'audit-supplychain'];
   try {
-    for (const [ep, label] of acts) {
-      st.textContent = 'Running: ' + label + '…';
+    for (const ep of steps) {
       const resp = await fetch('/api/' + ep, {method:'POST'});
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
-        st.textContent = '✖ Stopped on ' + label + ': ' + (err.error || ('HTTP ' + resp.status));
+        addLog('STOPPED on ' + ep + ': ' + (err.error || ('HTTP ' + resp.status)), 'err');
         return;
       }
     }
-    st.textContent = '✓ All 3 Acts Complete — Zero Human-in-the-Loop, Zero Host Impact, 0 Sandboxes Left Behind.';
   } catch (e) {
-    st.textContent = '✖ Network error: ' + e.message;
+    addLog('NETWORK ERROR: ' + e.message, 'err');
   } finally {
-    btns.forEach(b => b.disabled = false);
+    setBusy(false);
   }
 }
+
 checkStatus();
 </script>
 </body>
