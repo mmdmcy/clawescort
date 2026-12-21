@@ -15,7 +15,11 @@ Homelab Caretaker MCP server, OpenClaw skill, and local console backed by a plug
 ```bash
 python3 -m unittest discover -s tests -q
 python3 -m py_compile src/*.py
+openshell profile lint -f policy/clawescort-provider-profile.yaml
 openshell policy lint policy/clawescort-strict.yaml
+openshell policy lint policy/clawescort-crosshost.yaml
+openshell policy lint policy/clawescort-dlp-regex.yaml
+openshell policy lint policy/clawescort-github-ro.yaml
 openshell sandbox list && openshell provider list && openshell profile list
 ```
 

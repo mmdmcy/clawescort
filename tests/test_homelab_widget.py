@@ -304,6 +304,26 @@ class TestHomelabWidgets(unittest.TestCase):
         self._assert_self_contained(build_triage_widget({}))
         self._assert_self_contained(build_gauntlet_widget({}))
 
+    def test_mcp_and_bridge_exact_tool_parity(self) -> None:
+        import clawescort_bridge as bridge
+        import clawescort_mcp as mcp
+
+        self.assertEqual(len(mcp.MCP_TOOLS), 14)
+        self.assertEqual(mcp.MCP_TOOLS, bridge.TOOLS)
+        for tool in bridge.TOOLS:
+            self.assertIn(tool["name"], bridge.ENDPOINT_MAP)
+
+    def test_console_defaults_privacy_on_and_accessible_mobile_ui(self) -> None:
+        import clawescort_ui as ui
+
+        self.assertIn("let privacyMode = true;", ui.HTML)
+        self.assertIn('id="btn-privacy"', ui.HTML)
+        self.assertIn("JSON.stringify({anonymize: privacyMode})", ui.HTML)
+        self.assertIn('id="custom-cmd" type="text" aria-label=', ui.HTML)
+        self.assertIn('id="custom-host" type="text" aria-label=', ui.HTML)
+        self.assertIn("@media (max-width: 1120px)", ui.HTML)
+        self.assertIn("@media (max-width: 680px)", ui.HTML)
+
 
 if __name__ == "__main__":
     unittest.main()

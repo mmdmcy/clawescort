@@ -1113,13 +1113,13 @@ MCP_TOOLS = [
     },
     {
         "name": "escort_run",
-        "description": "Run ANY arbitrary command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real stdout/stderr, exit code, OCSF events, and widget_code.",
+        "description": "Run ANY arbitrary shell command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real output + widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "Shell command to execute inside the isolated OpenShell sandbox"},
-                "repo_path": {"type": "string", "description": "Optional local directory to upload into /tmp/work"},
-                "allow_host": {"type": "string", "description": "Optional single HTTPS host (e.g. postman-echo.com) unlocked read-only during execution and auto-revoked after"},
+                "command": {"type": "string", "description": "Shell command to run inside the isolated OpenShell sandbox"},
+                "repo_path": {"type": "string", "description": "Optional local repo directory to upload into /tmp/work"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during run and auto-revoked after"},
             },
             "required": ["command"],
             "additionalProperties": False,
@@ -1127,60 +1127,60 @@ MCP_TOOLS = [
     },
     {
         "name": "escort_policy_status",
-        "description": "Check live NVIDIA OpenShell gateway status, active sandboxes, and validate ClawEscort's strict policy YAML.",
+        "description": "Check NVIDIA OpenShell gateway mTLS status and ClawEscort strict policy lint.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "escort_secretless_proof",
-        "description": "Prove NVIDIA OpenShell Providers v2 secretless credential injection (opaque placeholder in sandbox, real token injected out-of-band on exact endpoint, 403 credential_endpoint_mismatch on cross-host exfil, L7 POST deny, and binary attribution).",
+        "description": "DEFAULT tool for 'run clawescort' or 'demo clawescort'. Proves OpenShell Providers v2 secretless credential injection (5/5) and returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "escort_dlp_redaction_proof",
-        "description": "Send ANY payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry.",
+        "description": "Send ANY custom payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "payload_text": {"type": "string", "description": "Optional custom JSON/text payload to test live in-flight secret redaction"}
+                "payload_text": {"type": "string", "description": "Optional custom text/JSON payload to test live redaction"}
             },
             "additionalProperties": False,
         },
     },
     {
         "name": "escort_autonomous_hotreload",
-        "description": "Zero-human-in-the-loop NVIDIA OpenShell live policy hot-reload: starts a sandbox under strict zero-egress (proves GitHub GET is blocked), autonomously hot-reloads L7 read-only GitHub policy onto the SAME running sandbox, and proves GET /repos/** succeeds while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
+        "description": "Zero-restart NVIDIA OpenShell policy hot-reload + auto-revoke on one live sandbox (v1 strict zero-egress -> v2 read-only GET allowed while POST, external exfil, and Landlock /etc/shadow stay blocked -> v3 auto-revoked back to zero-egress, 7/7).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)", "default": DEFAULT_TEST_REPO}
             },
             "additionalProperties": False,
         },
     },
     {
         "name": "escort_security_probe",
-        "description": "Execute a 4-vector security proof inside an ephemeral NVIDIA OpenShell sandbox (Landlock FS read/write + deny-by-default egress) and return a Security Receipt.",
+        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "escort_l7_probe",
-        "description": "Prove fine-grained NVIDIA OpenShell L7 HTTP method/path enforcement (GET /repos/** allowed, POST /repos/** & GET /user & external domains blocked, Landlock FS enforced).",
+        "description": "Run a live L7 HTTP method/path policy proof (GET /repos/** allowed, POST and /user blocked) inside an ephemeral NVIDIA OpenShell sandbox.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)", "default": DEFAULT_TEST_REPO}
             },
             "additionalProperties": False,
         },
     },
     {
         "name": "escort_render_widget",
-        "description": "Generate a self-contained animated HTML5 canvas + OpenClaw design-token widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
+        "description": "Generate a self-contained animated HTML5 canvas widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
-                "result": {"type": "object", "description": "Optional prior clawescort tool result dict"},
+                "result": {"type": "object"},
                 "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
             },
             "additionalProperties": False,
@@ -1188,11 +1188,11 @@ MCP_TOOLS = [
     },
     {
         "name": "escort_audit_repo",
-        "description": "Audit and run tests on an untrusted local repository inside an ephemeral NVIDIA OpenShell sandbox (Landlock + zero network egress) and return test results + Security Receipt.",
+        "description": "Audit and run tests on any local repository inside an ephemeral NVIDIA OpenShell sandbox (Landlock + zero network egress).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_path": {"type": "string", "description": "Path to repository to audit"},
+                "repo_path": {"type": "string", "description": "Local path to repository to audit"},
                 "test_cmd": {"type": "string", "description": "Test command to execute inside OpenShell", "default": "python3 -m unittest -v"},
             },
             "required": ["repo_path"],
@@ -1201,16 +1201,16 @@ MCP_TOOLS = [
     },
     {
         "name": "escort_apply_and_verify",
-        "description": "Test a proposed code fix inside an ephemeral NVIDIA OpenShell sandbox before touching the host repository.",
+        "description": "Apply a proposed patch to a staged copy of a repo and verify tests pass inside an ephemeral NVIDIA OpenShell sandbox before touching the host (commit_to_host defaults to false).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_path": {"type": "string"},
-                "rel_file": {"type": "string"},
-                "old_text": {"type": "string"},
-                "new_text": {"type": "string"},
-                "test_cmd": {"type": "string", "default": "python3 -m unittest -v"},
-                "commit_to_host": {"type": "boolean", "default": False},
+                "repo_path": {"type": "string", "description": "Local path to repository"},
+                "rel_file": {"type": "string", "description": "Relative file path inside repo to patch"},
+                "old_text": {"type": "string", "description": "Exact existing text to replace"},
+                "new_text": {"type": "string", "description": "Replacement text"},
+                "test_cmd": {"type": "string", "description": "Test command to run inside OpenShell", "default": "python3 -m unittest -v"},
+                "commit_to_host": {"type": "boolean", "description": "Only write back to host if sandbox tests pass", "default": False},
             },
             "required": ["repo_path", "rel_file", "old_text", "new_text"],
             "additionalProperties": False,
@@ -1218,7 +1218,7 @@ MCP_TOOLS = [
     },
     {
         "name": "escort_self_doctor_audit",
-        "description": "Audit any redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
+        "description": "Audit any redacted openclaw.json configuration inside an ephemeral NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
         "inputSchema": {
             "type": "object",
             "properties": {

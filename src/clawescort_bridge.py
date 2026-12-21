@@ -87,11 +87,11 @@ TOOLS = [
     },
     {
         "name": "escort_autonomous_hotreload",
-        "description": "Zero-HITL live NVIDIA OpenShell policy hot-reload on one running sandbox: strict zero-egress (GitHub blocked) -> live policy v2 reload -> GET /repos/** allowed (HTTP 200) while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
+        "description": "Zero-restart NVIDIA OpenShell policy hot-reload + auto-revoke on one live sandbox (v1 strict zero-egress -> v2 read-only GET allowed while POST, external exfil, and Landlock /etc/shadow stay blocked -> v3 auto-revoked back to zero-egress, 7/7).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)"}
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)", "default": "octocat/Hello-World"}
             },
             "additionalProperties": False,
         },
@@ -107,7 +107,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)"}
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)", "default": "octocat/Hello-World"}
             },
             "additionalProperties": False,
         },
