@@ -217,17 +217,19 @@ HTML = r"""<!doctype html>
   .brand { display:flex; align-items:center; gap:10px; min-width:0; }
   .brand img { height:32px; width:auto; border-radius:6px; border:1px solid var(--border); }
   .brand h1 { margin:0; font-size:15px; font-weight:800; letter-spacing:-.2px; }
-  .metrics { display:flex; align-items:center; gap:14px; font-size:12px; }
+  .metrics { display:flex; align-items:center; gap:14px; font-size:12px; flex-wrap:wrap; }
   .metric { display:flex; align-items:center; gap:5px; color:var(--muted); }
   .metric strong { color:var(--text); font-variant-numeric:tabular-nums; font-size:13px; }
-  .controls { display:flex; align-items:center; gap:6px; }
+  .controls { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   button { background:var(--panel2); color:var(--text); border:1px solid var(--border);
-    border-radius:7px; padding:6px 11px; font-size:12px; font-weight:600; cursor:pointer;
+    border-radius:7px; padding:7px 12px; min-height:36px; font-size:12px; font-weight:600; cursor:pointer;
     transition:background .15s, border-color .15s, opacity .15s; white-space:nowrap; }
   button:hover:not(:disabled) { border-color:#4b5563; background:#1e2536; }
   button:disabled { opacity:.45; cursor:not-allowed; }
   button.primary { background:#b71c1c; border-color:#ef4444; color:#fff; }
   button.primary:hover:not(:disabled) { background:#c62828; }
+  button.privacy-on { background:var(--green-soft); border-color:rgba(34,197,94,.45); color:var(--green); }
+  button.privacy-on:hover:not(:disabled) { background:rgba(34,197,94,.22); border-color:var(--green); }
 
   .pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px;
     font-size:10.5px; font-weight:700; letter-spacing:.2px; white-space:nowrap; }
@@ -302,6 +304,21 @@ HTML = r"""<!doctype html>
 
   ::-webkit-scrollbar { width:6px; height:6px; }
   ::-webkit-scrollbar-thumb { background:#2a3347; border-radius:3px; }
+
+  @media (max-width: 1120px) {
+    html, body { height:auto; overflow-y:auto; overflow-x:hidden; }
+    .app { height:auto; min-height:100vh; grid-template-rows:auto 1fr; }
+    .topbar { flex-wrap:wrap; padding:10px 12px; gap:8px; }
+    .body { grid-template-columns:1fr; overflow:visible; }
+    .layers { grid-template-rows:auto; }
+    .stream { min-height:320px; }
+  }
+  @media (max-width: 680px) {
+    .layers { grid-template-columns:1fr; }
+    .shield-grid { grid-template-columns:1fr; }
+    .viz { flex-wrap:wrap; }
+    .controls button { flex:1 1 auto; }
+  }
 </style>
 </head>
 <body>
@@ -320,6 +337,7 @@ HTML = r"""<!doctype html>
       <span id="s-pol" class="pill idle">v1 strict</span>
     </div>
     <div class="controls">
+      <button id="btn-privacy" class="privacy-on" aria-pressed="true" onclick="togglePrivacy()">Privacy: ON</button>
       <button class="primary" onclick="runOne('homelab/status')">Homelab</button>
       <button onclick="runOne('homelab/triage')">Triage</button>
       <button onclick="runOne('homelab/gauntlet')">Gauntlet</button>
@@ -417,12 +435,12 @@ HTML = r"""<!doctype html>
       <div class="stream">
         <div class="stream-head">
           <span>Custom OpenShell Runner &amp; Live Telemetry</span>
-          <button style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
+          <button style="padding:4px 10px;min-height:36px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
         </div>
-        <div style="display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel2);">
-          <input id="custom-cmd" type="text" placeholder="Any command (e.g. cat /etc/shadow || id)" style="flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
-          <input id="custom-host" type="text" placeholder="allow_host" style="width:120px;flex-shrink:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
-          <button class="primary" onclick="runCustom()" style="padding:5px 10px;flex-shrink:0;">Run</button>
+        <div style="display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel2);flex-wrap:wrap;">
+          <input id="custom-cmd" type="text" aria-label="Shell command to run in OpenShell" placeholder="Any command (e.g. cat /etc/shadow || id)" style="flex:1 1 160px;min-width:0;min-height:36px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:var(--mono);font-size:11px;">
+          <input id="custom-host" type="text" aria-label="Optional allowed HTTPS host" placeholder="allow_host" style="width:120px;flex:0 1 120px;min-height:36px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:var(--mono);font-size:11px;">
+          <button class="primary" onclick="runCustom()" style="padding:6px 12px;min-height:36px;flex-shrink:0;">Run</button>
         </div>
         <div class="log" id="log">
           <div class="log-line info">[ready] Watching OpenShell + OpenClaw MCP events live on /api/events.</div>
@@ -695,7 +713,20 @@ async function checkStatus(verbose=false) {
   }
 }
 
-function setBusy(b) { document.querySelectorAll('.controls button').forEach(x => x.disabled = b); }
+let privacyMode = true;
+
+function togglePrivacy() {
+  privacyMode = !privacyMode;
+  const btn = document.getElementById('btn-privacy');
+  if (btn) {
+    btn.textContent = privacyMode ? 'Privacy: ON' : 'Privacy: OFF';
+    btn.className = privacyMode ? 'privacy-on' : '';
+    btn.setAttribute('aria-pressed', privacyMode ? 'true' : 'false');
+  }
+  addLog(`[privacy] Console anonymize=${privacyMode}`, 'info');
+}
+
+function setBusy(b) { document.querySelectorAll('.controls button:not(#btn-privacy)').forEach(x => x.disabled = b); }
 
 async function runCustom() {
   const cmdEl = document.getElementById('custom-cmd');
@@ -726,7 +757,12 @@ async function runCustom() {
 async function runOne(ep) {
   setBusy(true);
   try {
-    const resp = await fetch('/api/' + ep, {method:'POST'});
+    const opts = {method: 'POST'};
+    if (ep === 'homelab/status' || ep === 'homelab/triage') {
+      opts.headers = {'Content-Type': 'application/json'};
+      opts.body = JSON.stringify({anonymize: privacyMode});
+    }
+    const resp = await fetch('/api/' + ep, opts);
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
       addLog('ERROR: ' + (err.error || ('HTTP ' + resp.status)), 'err');
