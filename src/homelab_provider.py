@@ -278,6 +278,8 @@ def _collect_lmice(
             }
         )
 
+    alerts = _disambiguate_alert_titles(alerts)
+
     summary_detail = _strip_privacy((attention or {}).get("detail") or "")
     payload = {
         "ok": ok,
@@ -476,6 +478,74 @@ def _collect_linux() -> tuple[dict[str, Any], dict[str, Any]]:
     return payload, {"local_device": host}
 
 
+def _disambiguate_alert_titles(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Disambiguate duplicate alert titles with `<subject_device>: ` or deduplicate identical device-less CVE rows."""
+    title_counts: dict[str, int] = {}
+    for alert in alerts:
+        t = str(alert.get("title") or "").strip().lower()
+        if t:
+            title_counts[t] = title_counts.get(t, 0) + 1
+
+    out: list[dict[str, Any]] = []
+    seen_dup_keys: set[tuple[str, str]] = set()
+    for alert in alerts:
+        item = dict(alert)
+        title = str(item.get("title") or "").strip()
+        title_low = title.lower()
+        subject = str(item.get("subject") or "").strip()
+        subject_device = subject.split("/", 1)[0].strip()
+
+        if title_low and title_counts.get(title_low, 0) > 1:
+            if subject_device and subject_device.lower() not in title_low:
+                title = f"{subject_device}: {title}"
+                item["title"] = title
+            else:
+                dup_key = (title.lower(), subject_device.lower())
+                if dup_key in seen_dup_keys and (
+                    not subject_device or item.get("category") == "cve"
+                ):
+                    continue
+                seen_dup_keys.add(dup_key)
+
+        out.append(item)
+    return out
+
+
+_PAREN_GROUP_RE = re.compile(r"\(([^()]+)\)")
+_AND_MORE_RE = re.compile(r"(?:\s*(?:\.\.\.|…))?\s*\band\s+\d+\s+more\s*$", re.IGNORECASE)
+_REPO_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9._-]+)?$")
+_ACTIONS_NON_REPO_WORDS = {
+    "all", "none", "more", "unpinned", "pinned", "locked", "unlocked",
+    "action", "actions", "workflow", "workflows", "commit", "commits",
+    "tag", "tags", "sha", "main", "master", "true", "false", "ok", "warn",
+}
+
+
+def _extract_actions_repos(alerts: list[dict[str, Any]]) -> list[str]:
+    """Extract repository names listed inside parentheses of GitHub Actions alerts."""
+    found: set[str] = set()
+    for alert in alerts:
+        if not isinstance(alert, dict):
+            continue
+        if str(alert.get("category") or "").strip().lower() != "actions":
+            continue
+        for field in ("title", "detail"):
+            text = str(alert.get(field) or "")
+            for m in _PAREN_GROUP_RE.finditer(text):
+                inner = m.group(1)
+                for raw_part in inner.split(","):
+                    part = _AND_MORE_RE.sub("", raw_part).strip()
+                    part = part.strip(".… \t")
+                    if not part or part.isdigit():
+                        continue
+                    if not _REPO_TOKEN_RE.fullmatch(part):
+                        continue
+                    if part.lower() in _ACTIONS_NON_REPO_WORDS:
+                        continue
+                    found.add(part)
+    return sorted(found, key=str.lower)
+
+
 def _compile_replacer(mapping: dict[str, str]) -> tuple[re.Pattern[str] | None, dict[str, str]]:
     clean: dict[str, str] = {}
     for k, v in mapping.items():
@@ -586,7 +656,17 @@ def _apply_anonymization(payload: dict[str, Any], hints: dict[str, Any]) -> dict
             mapping[tok] = f"project-{idx:02d}"
             existing_lower.add(tok.lower())
 
-    # 3. Discover local and fleet usernames -> operator.
+    # 3. Discover repository names listed inside parentheses of GitHub Actions alerts -> repo-01, repo-02, ...
+    existing_lower = {k.lower() for k in mapping}
+    actions_repos = _extract_actions_repos(payload.get("alerts") or [])
+    repo_idx = 1
+    for repo in actions_repos:
+        if repo.lower() not in existing_lower:
+            mapping[repo] = f"repo-{repo_idx:02d}"
+            existing_lower.add(repo.lower())
+            repo_idx += 1
+
+    # 4. Discover local and fleet usernames -> operator.
     usernames: set[str] = set()
     try:
         local_user = getpass.getuser().strip()

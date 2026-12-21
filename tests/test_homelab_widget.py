@@ -161,9 +161,20 @@ class TestHomelabWidgets(unittest.TestCase):
         self.assertIn("6/7", html_public)
         self.assertIn("6/6 OK", html_public)
         self.assertIn("Triage homelab alert a1 in OpenShell", html_public)
+        self.assertNotIn("Triage homelab alert a1 in OpenShell with anonymize=true", html_public)
         # Only top 5 alerts rendered
         self.assertIn("Disk usage at 84% on nas-01", html_public)
         self.assertNotIn("Sixth alert should be truncated", html_public)
+
+        # Privacy mode propagates anonymize=true to Triage and Triage Top Alert buttons
+        html_anon_alerts = build_homelab_status_widget(_sample_status(anonymized=True))
+        self.assertIn("PRIVACY MODE", html_anon_alerts)
+        self.assertIn('data-prompt="Triage homelab alert a1 in OpenShell with anonymize=true"', html_anon_alerts)
+        self.assertIn('data-prompt="Triage homelab alert a2 in OpenShell with anonymize=true"', html_anon_alerts)
+        self.assertGreaterEqual(
+            html_anon_alerts.count('data-prompt="Triage homelab alert a1 in OpenShell with anonymize=true"'),
+            2,
+        )
 
         healthy = {
             "overall_status": "HEALTHY",
@@ -195,7 +206,20 @@ class TestHomelabWidgets(unittest.TestCase):
         self.assertIn(">4<", html_ok)
         self.assertIn(">YES<", html_ok)
         self.assertIn("Back to Homelab Status", html_ok)
+        self.assertIn('data-prompt="Show homelab status"', html_ok)
         self.assertIn("Run Naughty Elf Gauntlet", html_ok)
+        # Proof values wrap cleanly instead of ellipsizing
+        self.assertIn("word-break: break-word", html_ok)
+        self.assertIn("white-space: normal", html_ok)
+
+        # Privacy mode propagates to Back to Homelab Status & root_cause truncates at word boundary
+        triage_priv = _sample_triage(verified=True)
+        triage_priv["anonymized"] = True
+        triage_priv["root_cause"] = " ".join(["diagnostic"] * 30) + " SuperLongTrailingWord"
+        html_priv = build_triage_widget(triage_priv)
+        self.assertIn('data-prompt="Show homelab status with anonymize=true"', html_priv)
+        self.assertIn("diagnostic…", html_priv)
+        self.assertNotIn("SuperLong", html_priv)
 
         triage_warn = _sample_triage(verified=False)
         triage_warn["boundary"]["ocsf_events"] = 12
@@ -219,6 +243,12 @@ class TestHomelabWidgets(unittest.TestCase):
         self.assertIn("6 OCSF", html_all)
         self.assertIn("Re-run Gauntlet", html_all)
         self.assertIn("Homelab Status", html_all)
+        # Verdict descriptions wrap cleanly without ellipsis clipping
+        det_block = re.search(r"\.hl-v-det\s*\{([^}]+)\}", html_all)
+        self.assertIsNotNone(det_block)
+        self.assertIn("white-space: normal", det_block.group(1))
+        self.assertNotIn("text-overflow: ellipsis", det_block.group(1))
+        self.assertNotIn("white-space: nowrap", det_block.group(1))
 
         html_partial = build_gauntlet_widget(_sample_gauntlet(all_pass=False))
         self.assertIn("4/5 DEFENDED", html_partial)

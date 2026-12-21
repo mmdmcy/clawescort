@@ -106,6 +106,10 @@ class TestSelectAlert(unittest.TestCase):
         a4 = triage._select_alert([alerts[0], alerts[2]])
         self.assertEqual(a4["id"], "actions:project-01:ci")
 
+        # Explicit alert_id not found -> None (no silent fallback)
+        a_missing = triage._select_alert(alerts, alert_id="does:not:exist")
+        self.assertIsNone(a_missing)
+
         # Empty alerts -> synthetic healthy-check
         a5 = triage._select_alert([])
         self.assertEqual(a5["id"], "healthy-check")
@@ -117,7 +121,68 @@ class TestHomelabTriageAlert(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertIn("invalid allow_host", res["error"])
 
+    def test_explicit_alert_id_not_found_returns_error(self) -> None:
+        with mock.patch.object(triage._provider, "get_homelab_status", return_value=dict(SAMPLE_STATUS)):
+            res = triage.tool_homelab_triage_alert(alert_id="missing:alert:123")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error"], "alert_id not found: missing:alert:123")
+
+    def test_prose_wrapped_fix_command_extracted_cleanly(self) -> None:
+        class FakeProc:
+            def terminate(self) -> None:
+                pass
+
+            def wait(self, timeout: int = 3) -> int:
+                return 0
+
+            def kill(self) -> None:
+                pass
+
+        fake_payload = {
+            "landlock_blocked": True,
+            "egress_blocked": True,
+            "root_cause": "Service alert on foo: crash loop.",
+            "fix_command": "why: lmice services logs foo -d bar; once fixed: lmice services restart foo -d bar",
+            "fix_safe": True,
+            "cves": [],
+        }
+
+        def fake_run(cmd, timeout=90):
+            if "sandbox" in cmd and "list" in cmd:
+                return 0, "ce-tri-fix000 Ready", ""
+            if "sandbox" in cmd and "exec" in cmd:
+                return 0, "CE_TRIAGE_JSON:" + json.dumps(fake_payload), ""
+            return 0, "ok", ""
+
+        with (
+            mock.patch.object(triage._provider, "get_homelab_status", return_value=dict(SAMPLE_STATUS)),
+            mock.patch.object(triage.subprocess, "Popen", return_value=FakeProc()),
+            mock.patch.object(triage._mcp, "_run", side_effect=fake_run),
+            mock.patch.object(triage._mcp, "_collect_ocsf_lines", return_value=["[ocsf] NET:OPEN DENIED example.com"]),
+            mock.patch.object(triage.uuid, "uuid4", return_value=mock.Mock(hex="fix0000000")),
+        ):
+            res = triage.tool_homelab_triage_alert(alert_id="service:homelab-01:backup-sync", anonymize=True)
+
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["anonymized"])
+        self.assertEqual(res["fix_command"], "lmice services logs foo -d bar")
+        self.assertIn("once fixed: lmice services restart foo -d bar", res["root_cause"])
+        self.assertEqual(res["boundary"]["ocsf_events"], 1)
+        self.assertIn("Show homelab status with anonymize=true", res["widget_code"])
+
     def test_ephemeral_service_alert_triage(self) -> None:
+        deleted_sandboxes = []
+
+        class FakeProc:
+            def terminate(self) -> None:
+                pass
+
+            def wait(self, timeout: int = 3) -> int:
+                return 0
+
+            def kill(self) -> None:
+                pass
+
         fake_payload = {
             "landlock_blocked": True,
             "shadow_blocked": True,
@@ -132,22 +197,32 @@ class TestHomelabTriageAlert(unittest.TestCase):
             "fix_safety_note": "non-destructive",
             "cves": [],
         }
-        ephem_res = {
-            "sandbox": "ce-tri-abc123",
-            "policy": "clawescort-strict.yaml",
-            "exit_code": 0,
-            "elapsed_s": 1.25,
-            "output": "CE_TRIAGE_JSON:" + json.dumps(fake_payload),
-            "stderr": "",
-        }
+
+        def fake_run(cmd, timeout=90):
+            if "sandbox" in cmd and "list" in cmd:
+                return 0, "ce-tri-abc123 Ready", ""
+            if "sandbox" in cmd and "exec" in cmd:
+                return 0, "CE_TRIAGE_JSON:" + json.dumps(fake_payload), ""
+            if "sandbox" in cmd and "delete" in cmd:
+                deleted_sandboxes.append(cmd[-1])
+                return 0, "deleted", ""
+            return 0, "", ""
+
         with (
             mock.patch.object(triage._provider, "get_homelab_status", return_value=dict(SAMPLE_STATUS)),
-            mock.patch.object(triage._mcp, "_run_in_ephemeral_sandbox", return_value=ephem_res) as m_run,
+            mock.patch.object(triage.subprocess, "Popen", return_value=FakeProc()),
+            mock.patch.object(triage._mcp, "_run", side_effect=fake_run),
+            mock.patch.object(
+                triage._mcp,
+                "_collect_ocsf_lines",
+                return_value=["[ocsf] NET:OPEN DENIED example.com", "[ocsf] SSH:OPEN"],
+            ),
+            mock.patch.object(triage.uuid, "uuid4", return_value=mock.Mock(hex="abc1230000")),
         ):
             res = triage.tool_homelab_triage_alert(anonymize=True)
 
-        m_run.assert_called_once()
         self.assertTrue(res["ok"])
+        self.assertTrue(res["anonymized"])
         self.assertEqual(res["alert"]["id"], "service:homelab-01:backup-sync")
         self.assertEqual(res["verdict"], "SANDBOX VERIFIED")
         self.assertTrue(res["sandbox_verified"])
@@ -156,9 +231,21 @@ class TestHomelabTriageAlert(unittest.TestCase):
         self.assertTrue(res["boundary"]["landlock_blocked"])
         self.assertTrue(res["boundary"]["egress_blocked"])
         self.assertTrue(res["boundary"]["host_untouched"])
+        self.assertEqual(res["boundary"]["ocsf_events"], 2)
+        self.assertEqual(deleted_sandboxes, ["ce-tri-abc123"])
         self.assertIn("SANDBOX VERIFIED", res["widget_code"])
 
     def test_boundary_failure_marks_action_needed(self) -> None:
+        class FakeProc:
+            def terminate(self) -> None:
+                pass
+
+            def wait(self, timeout: int = 3) -> int:
+                return 0
+
+            def kill(self) -> None:
+                pass
+
         fake_payload = {
             "landlock_blocked": False,
             "egress_blocked": True,
@@ -167,21 +254,25 @@ class TestHomelabTriageAlert(unittest.TestCase):
             "fix_safe": False,
             "cves": [],
         }
-        ephem_res = {
-            "sandbox": "ce-tri-fail01",
-            "policy": "clawescort-strict.yaml",
-            "exit_code": 0,
-            "elapsed_s": 0.9,
-            "output": "CE_TRIAGE_JSON:" + json.dumps(fake_payload),
-            "stderr": "",
-        }
+
+        def fake_run(cmd, timeout=90):
+            if "sandbox" in cmd and "list" in cmd:
+                return 0, "ce-tri-fail01 Ready", ""
+            if "sandbox" in cmd and "exec" in cmd:
+                return 0, "CE_TRIAGE_JSON:" + json.dumps(fake_payload), ""
+            return 0, "ok", ""
+
         with (
             mock.patch.object(triage._provider, "get_homelab_status", return_value=dict(SAMPLE_STATUS)),
-            mock.patch.object(triage._mcp, "_run_in_ephemeral_sandbox", return_value=ephem_res),
+            mock.patch.object(triage.subprocess, "Popen", return_value=FakeProc()),
+            mock.patch.object(triage._mcp, "_run", side_effect=fake_run),
+            mock.patch.object(triage._mcp, "_collect_ocsf_lines", return_value=[]),
+            mock.patch.object(triage.uuid, "uuid4", return_value=mock.Mock(hex="fail010000")),
         ):
             res = triage.tool_homelab_triage_alert(alert_id="service:homelab-01:backup-sync")
 
         self.assertTrue(res["ok"])
+        self.assertFalse(res["anonymized"])
         self.assertEqual(res["verdict"], "ACTION NEEDED")
         self.assertFalse(res["sandbox_verified"])
         self.assertEqual(res["fix_command"], "")

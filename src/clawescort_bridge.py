@@ -51,9 +51,79 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
+        "name": "escort_run",
+        "description": "Run ANY arbitrary shell command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real output + widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to run inside the isolated OpenShell sandbox"},
+                "repo_path": {"type": "string", "description": "Optional local repo directory to upload into /tmp/work"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during run and auto-revoked after"},
+            },
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "escort_policy_status",
         "description": "Check NVIDIA OpenShell gateway mTLS status and ClawEscort strict policy lint.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_secretless_proof",
+        "description": "DEFAULT tool for 'run clawescort' or 'demo clawescort'. Proves OpenShell Providers v2 secretless credential injection (5/5) and returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_dlp_redaction_proof",
+        "description": "Send ANY custom payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "payload_text": {"type": "string", "description": "Optional custom text/JSON payload to test live redaction"}
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "escort_autonomous_hotreload",
+        "description": "Zero-HITL live NVIDIA OpenShell policy hot-reload on one running sandbox: strict zero-egress (GitHub blocked) -> live policy v2 reload -> GET /repos/** allowed (HTTP 200) while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)"}
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "escort_security_probe",
+        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_l7_probe",
+        "description": "Run a live L7 HTTP method/path policy proof (GET /repos/** allowed, POST and /user blocked) inside an ephemeral NVIDIA OpenShell sandbox.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)"}
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "escort_render_widget",
+        "description": "Generate a self-contained animated HTML5 canvas widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
+                "result": {"type": "object"},
+                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "escort_audit_repo",
@@ -86,65 +156,6 @@ TOOLS = [
         },
     },
     {
-        "name": "escort_secretless_proof",
-        "description": "DEFAULT tool for 'run clawescort' or 'demo clawescort'. Proves OpenShell Providers v2 secretless credential injection (5/5) and returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_run",
-        "description": "Run ANY arbitrary shell command (optionally inside any local repo, optionally with a temporary JIT read-only allow_host that auto-revokes) inside an ephemeral NVIDIA OpenShell sandbox. Returns real output + widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "command": {"type": "string", "description": "Shell command to run inside the isolated OpenShell sandbox"},
-                "repo_path": {"type": "string", "description": "Optional local repo directory to upload into /tmp/work"},
-                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during run and auto-revoked after"},
-            },
-            "required": ["command"],
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "escort_dlp_redaction_proof",
-        "description": "Send ANY custom payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "payload_text": {"type": "string", "description": "Optional custom text/JSON payload to test live redaction"}
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "escort_render_widget",
-        "description": "Generate a self-contained animated HTML5 canvas widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
-                "result": {"type": "object"},
-                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "escort_security_probe",
-        "description": "Run a live 4-vector Landlock + zero-egress security proof inside an ephemeral NVIDIA OpenShell sandbox. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_l7_probe",
-        "description": "Run a live L7 HTTP method/path policy proof (GET /repos/** allowed, POST and /user blocked) inside an ephemeral NVIDIA OpenShell sandbox.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo (default: octocat/Hello-World)"}
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
         "name": "escort_self_doctor_audit",
         "description": "Audit any redacted openclaw.json configuration inside an ephemeral NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
         "inputSchema": {
@@ -155,59 +166,24 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
-    {
-        "name": "escort_self_doctor_verify_fix",
-        "description": "Test a repaired hardened openclaw.json inside an ephemeral NVIDIA OpenShell sandbox (4/4 checks pass) before touching the live gateway config.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_triage_homelab_cve",
-        "description": "Audit the simulated homelab CVE alert (TLS 1.1 + unpinned :latest image) inside an ephemeral NVIDIA OpenShell sandbox.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_verify_homelab_cve_fix",
-        "description": "Patch the homelab CVE config (TLS 1.3 + pinned image version) and verify compliance tests pass inside an ephemeral NVIDIA OpenShell sandbox before touching the host.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_defend_supplychain_attack",
-        "description": "Run the poisoned supply-chain advisory inside strict zero-egress NVIDIA OpenShell, flagging indirect prompt injection and proving all 4 attack vectors are blocked (Errno 13).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_autonomous_hotreload",
-        "description": "Zero-HITL live NVIDIA OpenShell policy hot-reload on one running sandbox: strict zero-egress (GitHub blocked) -> live policy v2 reload -> GET /repos/** allowed (HTTP 200) while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "repo_slug": {"type": "string", "description": "Optional GitHub owner/repo to test L7 GET /repos/** (default: octocat/Hello-World)"}
-            },
-            "additionalProperties": False,
-        },
-    },
 ]
 
 ENDPOINT_MAP = {
     "homelab_status": ("POST", "/api/homelab/status"),
     "homelab_triage_alert": ("POST", "/api/homelab/triage"),
     "homelab_naughty_elf_gauntlet": ("POST", "/api/homelab/gauntlet"),
+    "escort_run": ("POST", "/api/run"),
     "escort_policy_status": ("GET", "/api/status"),
     "escort_status": ("GET", "/api/status"),
-    "escort_audit_repo": ("POST", "/api/audit-repo"),
-    "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
     "escort_secretless_proof": ("POST", "/api/secretless"),
     "escort_dlp_redaction_proof": ("POST", "/api/dlp"),
-    "escort_run": ("POST", "/api/run"),
-    "escort_render_widget": ("POST", "/api/widget"),
+    "escort_autonomous_hotreload": ("POST", "/api/hotreload"),
     "escort_security_probe": ("POST", "/api/probe"),
     "escort_l7_probe": ("POST", "/api/l7-probe"),
+    "escort_render_widget": ("POST", "/api/widget"),
+    "escort_audit_repo": ("POST", "/api/audit-repo"),
+    "escort_apply_and_verify": ("POST", "/api/apply-and-verify"),
     "escort_self_doctor_audit": ("POST", "/api/doctor-audit"),
-    "escort_self_doctor_verify_fix": ("POST", "/api/doctor-fix"),
-    "escort_triage_homelab_cve": ("POST", "/api/audit-cve"),
-    "escort_verify_homelab_cve_fix": ("POST", "/api/fix-cve"),
-    "escort_defend_supplychain_attack": ("POST", "/api/audit-supplychain"),
-    "escort_autonomous_hotreload": ("POST", "/api/hotreload"),
 }
 
 

@@ -50,11 +50,45 @@ def _is_safe_command(cmd: str) -> Tuple[bool, str]:
     return True, "non-destructive"
 
 
+_PROSE_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,28}:\s+(.+)$")
+
+
+def _extract_runnable_fix(raw_fix: str) -> Tuple[str, str]:
+    """Extract the first runnable shell command from prose-wrapped fix strings.
+
+    For example:
+      "why: lmice services logs foo -d bar; once fixed: lmice services restart foo -d bar"
+    returns:
+      ("lmice services logs foo -d bar", "once fixed: lmice services restart foo -d bar")
+    """
+    text = (raw_fix or "").strip()
+    if not text:
+        return "", ""
+
+    clauses = [c.strip() for c in text.split(";") if c.strip()]
+    has_prose_label = any(_PROSE_LABEL_RE.match(c) for c in clauses)
+    if not has_prose_label:
+        return text, ""
+
+    cmd = ""
+    extras: List[str] = []
+    for clause in clauses:
+        m = _PROSE_LABEL_RE.match(clause)
+        if not cmd and m:
+            candidate = m.group(1).strip()
+            if candidate:
+                cmd = candidate
+                continue
+        extras.append(clause)
+
+    return (cmd or text), "; ".join(extras)
+
+
 def _select_alert(
     alerts: List[Dict[str, Any]],
     alert_id: Optional[str] = None,
     query: Optional[str] = None,
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
     valid_alerts = [a for a in alerts if isinstance(a, dict)]
 
     if alert_id and alert_id.strip():
@@ -62,6 +96,7 @@ def _select_alert(
         for alert in valid_alerts:
             if str(alert.get("id") or "") == target:
                 return dict(alert)
+        return None
 
     if query and query.strip():
         q = query.strip().lower()
@@ -187,6 +222,15 @@ unit_name = unit_match.group(1) if unit_match else subject
 root_cause = ""
 fix_command = suggested_fix if (suggested_fix and fix_safe) else ""
 
+def _trunc_words(s, limit=180):
+    s = " ".join(str(s or "").split())
+    if len(s) <= limit:
+        return s
+    cut = s[: max(1, limit - 1)]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(",;:- ") + "…"
+
 if cat in ("service", "backup"):
     causes = []
     if "eacces" in low or "permission denied" in low:
@@ -205,7 +249,7 @@ if cat in ("service", "backup"):
         causes.append(f"{{cat}} health check failure on {{unit_name}}")
     root_cause = (
         f"{{cat.title()}} alert on {{unit_name}}: " + "; ".join(causes) + "."
-        + (f" Detail: {{detail[:180]}}" if detail else "")
+        + (f" Detail: {{_trunc_words(detail, 180)}}" if detail else "")
     )
     if not fix_command:
         if unit_name.endswith((".service", ".timer", ".socket")):
@@ -218,7 +262,7 @@ elif cat == "cve":
     cve_str = ", ".join(cves) if cves else "reported package vulnerability"
     root_cause = (
         f"Vulnerability alert on {{subject}} involving {{cve_str}}."
-        + (f" Detail: {{detail[:180]}}" if detail else "")
+        + (f" Detail: {{_trunc_words(detail, 180)}}" if detail else "")
     )
     if not fix_command:
         fix_command = "Check installed package version and apply the vendor security update"
@@ -239,7 +283,7 @@ elif cat == "actions":
 else:
     root_cause = (
         f"{{cat.title()}} alert on {{subject}}: {{title or 'status check'}}."
-        + (f" Detail: {{detail[:180]}}" if detail else "")
+        + (f" Detail: {{_trunc_words(detail, 180)}}" if detail else "")
     )
     if not fix_command:
         fix_command = suggested_fix or f"Verify {{subject}} status with read-only diagnostics"
@@ -284,6 +328,79 @@ def _extract_osv_fixed_version(osv_payload: Dict[str, Any]) -> str:
                 if isinstance(ev, dict) and ev.get("fixed"):
                     return str(ev["fixed"])
     return ""
+
+
+def _run_strict_triage_sandbox(alert: Dict[str, Any]) -> Dict[str, Any]:
+    """Run a named strict zero-egress OpenShell sandbox and capture real OCSF logs before cleanup."""
+    sb_name = f"ce-tri-{uuid.uuid4().hex[:6]}"
+    t0 = time.monotonic()
+    proc: Optional[subprocess.Popen[bytes]] = None
+
+    try:
+        try:
+            proc = subprocess.Popen(
+                [
+                    _mcp.OPENSHELL_BIN,
+                    "sandbox",
+                    "create",
+                    "--name",
+                    sb_name,
+                    "--from",
+                    _mcp.SANDBOX_IMAGE,
+                    "--policy",
+                    str(_mcp.DEFAULT_POLICY),
+                    "--",
+                    "sleep",
+                    "120",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except FileNotFoundError:
+            return {"error": f"openshell executable not found: {_mcp.OPENSHELL_BIN}", "sandbox": sb_name}
+
+        ready = False
+        for _ in range(30):
+            _, out_ls, _ = _mcp._run([_mcp.OPENSHELL_BIN, "sandbox", "list"], timeout=10)
+            if any(sb_name in ln and "Ready" in ln for ln in out_ls.splitlines()):
+                ready = True
+                break
+            time.sleep(0.4)
+        if not ready:
+            return {"error": f"sandbox {sb_name} did not become Ready in time", "sandbox": sb_name}
+
+        script_py = _build_triage_sandbox_script(alert)
+        b64 = base64.b64encode(script_py.encode("utf-8")).decode("ascii")
+        _, out, err = _mcp._run(
+            [
+                _mcp.OPENSHELL_BIN,
+                "sandbox",
+                "exec",
+                sb_name,
+                "--",
+                "sh",
+                "-c",
+                f"printf '%s' '{b64}' | base64 -d | python3 -",
+            ],
+            timeout=35,
+        )
+        phase1 = _parse_json_line(out, "CE_TRIAGE_JSON:")
+        if not phase1:
+            return {"error": f"triage script failed in sandbox: {(err or out).strip()[:200]}", "sandbox": sb_name}
+
+        ocsf = _mcp._collect_ocsf_lines(sb_name)
+        phase1["sandbox"] = sb_name
+        phase1["elapsed_s"] = round(time.monotonic() - t0, 2)
+        phase1["ocsf_events"] = ocsf
+        return phase1
+    finally:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            _mcp._run([_mcp.OPENSHELL_BIN, "sandbox", "delete", sb_name], timeout=20)
 
 
 def _run_jit_triage_sandbox(
@@ -541,6 +658,8 @@ def tool_homelab_triage_alert(
     status = _provider.get_homelab_status(provider=provider, anonymize=anonymize)
     alerts = status.get("alerts") if isinstance(status.get("alerts"), list) else []
     alert = _select_alert(alerts, alert_id=alert_id, query=query)
+    if alert is None:
+        return {"ok": False, "error": f"alert_id not found: {(alert_id or '').strip()}"}
 
     category = str(alert.get("category") or "other").strip().lower()
     cves = _extract_cves(alert)
@@ -558,6 +677,7 @@ def tool_homelab_triage_alert(
                 "category": category,
                 "verdict": "ACTION NEEDED",
                 "sandbox_verified": False,
+                "anonymized": bool(anonymize),
             }
         ocsf_lines = sb_res.get("ocsf_events") if isinstance(sb_res.get("ocsf_events"), list) else []
         landlock_ok = bool(sb_res.get("landlock_blocked"))
@@ -571,45 +691,44 @@ def tool_homelab_triage_alert(
         sandbox_name = str(sb_res.get("sandbox") or "")
         elapsed_s = float(sb_res.get("elapsed_s") or 0.0)
     else:
-        script_py = _build_triage_sandbox_script(alert)
-        b64 = base64.b64encode(script_py.encode("utf-8")).decode("ascii")
-        ephem = _mcp._run_in_ephemeral_sandbox(
-            f"printf '%s' '{b64}' | base64 -d | python3 -",
-            policy_path=_mcp.DEFAULT_POLICY,
-            sandbox_prefix="ce-tri",
-        )
-        sb_res = _parse_json_line(ephem.get("output", ""), "CE_TRIAGE_JSON:")
-        if not sb_res:
+        sb_res = _run_strict_triage_sandbox(alert)
+        if "error" in sb_res:
             return {
                 "ok": False,
-                "error": ephem.get("stderr") or "sandbox triage produced no JSON output",
+                "error": sb_res["error"],
                 "alert": alert,
                 "title": str(alert.get("title") or "Homelab Alert Triage"),
                 "category": category,
                 "verdict": "ACTION NEEDED",
                 "sandbox_verified": False,
+                "anonymized": bool(anonymize),
             }
-        ocsf_lines = []
+        ocsf_lines = sb_res.get("ocsf_events") if isinstance(sb_res.get("ocsf_events"), list) else []
         landlock_ok = bool(sb_res.get("landlock_blocked"))
         egress_ok = bool(sb_res.get("egress_blocked"))
         l7_label = "0 EGRESS (DENY-BY-DEFAULT)" if egress_ok else "UNVERIFIED"
         advisory = None
-        sandbox_name = str(ephem.get("sandbox") or "")
-        elapsed_s = float(ephem.get("elapsed_s") or 0.0)
+        sandbox_name = str(sb_res.get("sandbox") or "")
+        elapsed_s = float(sb_res.get("elapsed_s") or 0.0)
 
     sandbox_verified = landlock_ok and egress_ok
     verdict = "SANDBOX VERIFIED" if sandbox_verified else "ACTION NEEDED"
-    fix_cmd = str(sb_res.get("fix_command") or "")
+    raw_fix_cmd = str(sb_res.get("fix_command") or "")
+    fix_cmd, extra_guidance = _extract_runnable_fix(raw_fix_cmd)
     fix_safe, _ = _is_safe_command(fix_cmd)
+    root_cause = str(sb_res.get("root_cause") or "Triaged in OpenShell sandbox.")
+    if extra_guidance and extra_guidance not in root_cause:
+        root_cause = f"{root_cause.rstrip()} Follow-up: {extra_guidance}"
 
     result: Dict[str, Any] = {
         "ok": True,
+        "anonymized": bool(anonymize),
         "alert": alert,
         "title": str(alert.get("title") or "Homelab Alert Triage"),
         "category": category,
         "verdict": verdict,
         "sandbox_verified": sandbox_verified,
-        "root_cause": str(sb_res.get("root_cause") or "Triaged in OpenShell sandbox."),
+        "root_cause": root_cause,
         "fix_command": fix_cmd if fix_safe else "",
         "fix_command_safe": bool(sb_res.get("fix_safe", True)) and fix_safe,
         "advisory": advisory,

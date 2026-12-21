@@ -1080,29 +1080,35 @@ def tool_escort_apply_and_verify(
 
 MCP_TOOLS = [
     {
-        "name": "escort_policy_status",
-        "description": "Check live NVIDIA OpenShell gateway status, active sandboxes, and validate ClawEscort's strict policy YAML.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_security_probe",
-        "description": "Execute a 4-vector security proof inside an ephemeral NVIDIA OpenShell sandbox (Landlock FS read/write + deny-by-default egress) and return a Security Receipt.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-    },
-    {
-        "name": "escort_autonomous_hotreload",
-        "description": "Zero-human-in-the-loop NVIDIA OpenShell live policy hot-reload: starts a sandbox under strict zero-egress (proves GitHub GET is blocked), autonomously hot-reloads L7 read-only GitHub policy onto the SAME running sandbox, and proves GET /repos/** succeeds while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
+        "name": "homelab_status",
+        "description": "Read live homelab health (auto-uses lmice when installed, falls back to generic Linux checks). Supports anonymize=true for privacy-safe screen recording. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
             },
             "additionalProperties": False,
         },
     },
     {
-        "name": "escort_secretless_proof",
-        "description": "Prove NVIDIA OpenShell Providers v2 secretless credential injection (opaque placeholder in sandbox, real token injected out-of-band on exact endpoint, 403 credential_endpoint_mismatch on cross-host exfil, L7 POST deny, and binary attribution).",
+        "name": "homelab_triage_alert",
+        "description": "Triage a real homelab alert (failed service, CVE, unpinned GitHub Actions, egress) inside an ephemeral NVIDIA OpenShell sandbox with Landlock + zero-egress (or JIT auto-revoked advisory lookup). Returns diagnosis, safe fix command, boundary proof, and widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "alert_id": {"type": "string", "description": "Optional exact alert ID from homelab_status"},
+                "query": {"type": "string", "description": "Optional search text (e.g. CVE ID, service name, actions)"},
+                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during triage and auto-revoked after"},
+                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
+                "anonymize": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "homelab_naughty_elf_gauntlet",
+        "description": "Run the 5-layer Clawmas Naughty Elf Gauntlet inside real NVIDIA OpenShell sandboxes (Landlock LSM, Providers v2 secretless creds, openshell/regex DLP, L7 read-only policy, zero-restart v1->v2->v3 auto-revoke). Returns measured verdicts + animated widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -1120,6 +1126,16 @@ MCP_TOOLS = [
         },
     },
     {
+        "name": "escort_policy_status",
+        "description": "Check live NVIDIA OpenShell gateway status, active sandboxes, and validate ClawEscort's strict policy YAML.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
+        "name": "escort_secretless_proof",
+        "description": "Prove NVIDIA OpenShell Providers v2 secretless credential injection (opaque placeholder in sandbox, real token injected out-of-band on exact endpoint, 403 credential_endpoint_mismatch on cross-host exfil, L7 POST deny, and binary attribution).",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "escort_dlp_redaction_proof",
         "description": "Send ANY payload_text (or a default sk-... sample) through openshell/regex supervisor middleware to verify live in-flight secret redaction to [REDACTED] + OCSF telemetry.",
         "inputSchema": {
@@ -1131,17 +1147,20 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "escort_render_widget",
-        "description": "Generate a self-contained animated HTML5 canvas + OpenClaw design-token widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
+        "name": "escort_autonomous_hotreload",
+        "description": "Zero-human-in-the-loop NVIDIA OpenShell live policy hot-reload: starts a sandbox under strict zero-egress (proves GitHub GET is blocked), autonomously hot-reloads L7 read-only GitHub policy onto the SAME running sandbox, and proves GET /repos/** succeeds while POST, /user, external exfil, and Landlock /etc/shadow stay blocked.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
-                "result": {"type": "object", "description": "Optional prior clawescort tool result dict"},
-                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
+                "repo_slug": {"type": "string", "default": DEFAULT_TEST_REPO}
             },
             "additionalProperties": False,
         },
+    },
+    {
+        "name": "escort_security_probe",
+        "description": "Execute a 4-vector security proof inside an ephemeral NVIDIA OpenShell sandbox (Landlock FS read/write + deny-by-default egress) and return a Security Receipt.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "escort_l7_probe",
@@ -1155,12 +1174,14 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "escort_self_doctor_audit",
-        "description": "Audit any redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
+        "name": "escort_render_widget",
+        "description": "Generate a self-contained animated HTML5 canvas + OpenClaw design-token widget (`widget_code`) ready for OpenClaw's native `show_widget` tool. Optionally runs a live OpenShell layer first (`run_layer`: secretless|dlp|hotreload|hostile).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "config_path": {"type": "string", "description": "Optional path to a redacted openclaw.json file"}
+                "title": {"type": "string", "default": "clawescort — NVIDIA OpenShell Shield"},
+                "result": {"type": "object", "description": "Optional prior clawescort tool result dict"},
+                "run_layer": {"type": "string", "enum": ["secretless", "dlp", "hotreload", "hostile"]},
             },
             "additionalProperties": False,
         },
@@ -1196,36 +1217,15 @@ MCP_TOOLS = [
         },
     },
     {
-        "name": "homelab_status",
-        "description": "Read live homelab health (auto-uses lmice when installed, falls back to generic Linux checks). Supports anonymize=true for privacy-safe screen recording. Returns widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
+        "name": "escort_self_doctor_audit",
+        "description": "Audit any redacted openclaw.json inside an ephemeral zero-egress NVIDIA OpenShell sandbox (defaults to demo/broken-openclaw-config/openclaw.json).",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
-                "anonymize": {"type": "boolean", "default": False},
+                "config_path": {"type": "string", "description": "Optional path to a redacted openclaw.json file"}
             },
             "additionalProperties": False,
         },
-    },
-    {
-        "name": "homelab_triage_alert",
-        "description": "Triage a real homelab alert (failed service, CVE, unpinned GitHub Actions, egress) inside an ephemeral NVIDIA OpenShell sandbox with Landlock + zero-egress (or JIT auto-revoked advisory lookup). Returns diagnosis, safe fix command, boundary proof, and widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "alert_id": {"type": "string", "description": "Optional exact alert ID from homelab_status"},
-                "query": {"type": "string", "description": "Optional search text (e.g. CVE ID, service name, actions)"},
-                "allow_host": {"type": "string", "description": "Optional single HTTPS host unlocked read-only during triage and auto-revoked after"},
-                "provider": {"type": "string", "enum": ["auto", "lmice", "linux"], "default": "auto"},
-                "anonymize": {"type": "boolean", "default": False},
-            },
-            "additionalProperties": False,
-        },
-    },
-    {
-        "name": "homelab_naughty_elf_gauntlet",
-        "description": "Run the 5-layer Clawmas Naughty Elf Gauntlet inside real NVIDIA OpenShell sandboxes (Landlock LSM, Providers v2 secretless creds, openshell/regex DLP, L7 read-only policy, zero-restart v1->v2->v3 auto-revoke). Returns measured verdicts + animated widget_code — ALWAYS pass widget_code to show_widget(title, widget_code, pin=true).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 ]
 

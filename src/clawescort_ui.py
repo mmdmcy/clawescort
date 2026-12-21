@@ -46,6 +46,96 @@ def emit(event_type: str, payload: Dict[str, Any]) -> None:
 
 
 def _record_and_emit(action: str, label: str, result: Dict[str, Any], source: str = "Security Console") -> Dict[str, Any]:
+    if action == "/api/homelab/status":
+        emit("result", {"action": action, "label": label, "source": source, "data": result})
+        return result
+
+    if action == "/api/homelab/triage":
+        boundary = result.get("boundary") if isinstance(result.get("boundary"), dict) else {}
+        sb = str(boundary.get("sandbox") or result.get("sandbox") or "ce-tri")
+        _STATS["created"] += 1
+        _STATS["destroyed"] += 1
+        l7_egress = str(boundary.get("l7_egress") or "")
+        if "v2" in l7_egress:
+            _STATS["policy_rev"] = "v1 → v2 → v3 (auto-revoked)"
+        else:
+            _STATS["policy_rev"] = "v1 (strict zero-egress)"
+        if boundary.get("landlock_blocked"):
+            _STATS["blocked"] += 1
+            emit("packet", {
+                "sandbox": sb,
+                "vector": "triage_landlock_fs",
+                "category": "landlock_fs",
+                "allowed": False,
+                "detail": str(boundary.get("landlock_fs") or "BLOCKED (/etc/shadow + /usr/local/bin)"),
+            })
+        if boundary.get("egress_blocked"):
+            _STATS["blocked"] += 1
+            emit("packet", {
+                "sandbox": sb,
+                "vector": "triage_egress_boundary",
+                "category": "openshell_egress_deny",
+                "allowed": False,
+                "detail": l7_egress or "0 EGRESS (DENY-BY-DEFAULT)",
+            })
+        advisory = result.get("advisory")
+        if isinstance(advisory, dict) and advisory.get("source"):
+            _STATS["allowed"] += 1
+            emit("packet", {
+                "sandbox": sb,
+                "vector": "triage_jit_advisory",
+                "category": "l7_hotreload_allow",
+                "allowed": True,
+                "detail": f"{advisory.get('source')} HTTP {advisory.get('http_status', '')}".strip(),
+            })
+        emit("result", {"action": action, "label": label, "source": source, "data": result})
+        return result
+
+    if action == "/api/homelab/gauntlet":
+        raw_proofs = result.get("raw_proofs") if isinstance(result.get("raw_proofs"), dict) else {}
+        proof_keys = [k for k in ("secretless", "dlp", "hotreload") if isinstance(raw_proofs.get(k), dict)]
+        sb_count = sum(1 for k in proof_keys if raw_proofs[k].get("sandbox")) or len(proof_keys) or 1
+        _STATS["created"] += sb_count
+        _STATS["destroyed"] += sb_count
+        passed_layers = result.get("passed_count", 0)
+        total_layers = result.get("total_layers", 5)
+        _STATS["policy_rev"] = f"v1 → v2 → v3 (gauntlet {passed_layers}/{total_layers})"
+        emitted_any = False
+        for k in proof_keys:
+            proof = raw_proofs[k]
+            sb = str(proof.get("sandbox") or f"ce-{k}")
+            for v in proof.get("checks") or []:
+                if not isinstance(v, dict):
+                    continue
+                emitted_any = True
+                is_allow = (v.get("actual") == "ALLOW") or (v.get("blocked") is False)
+                if is_allow:
+                    _STATS["allowed"] += 1
+                else:
+                    _STATS["blocked"] += 1
+                emit("packet", {
+                    "sandbox": sb,
+                    "vector": v.get("vector", ""),
+                    "category": v.get("category", ""),
+                    "allowed": is_allow,
+                    "detail": v.get("detail", ""),
+                })
+        if not emitted_any:
+            for ly in result.get("layers") or []:
+                if not isinstance(ly, dict):
+                    continue
+                if ly.get("passed"):
+                    _STATS["blocked"] += 1
+                emit("packet", {
+                    "sandbox": "gauntlet",
+                    "vector": ly.get("name", ""),
+                    "category": "gauntlet",
+                    "allowed": False,
+                    "detail": ly.get("detail", ""),
+                })
+        emit("result", {"action": action, "label": label, "source": source, "data": result})
+        return result
+
     sb = result.get("sandbox", "sandbox")
     _STATS["created"] += 1
     _STATS["destroyed"] += 1
@@ -234,10 +324,7 @@ HTML = r"""<!doctype html>
       <button onclick="runOne('homelab/triage')">Triage</button>
       <button onclick="runOne('homelab/gauntlet')">Gauntlet</button>
       <button id="btn-all" onclick="runAll()">All 4 Layers</button>
-      <button onclick="runOne('secretless')">1. Creds</button>
-      <button onclick="runOne('dlp')">2. DLP</button>
-      <button onclick="runOne('hotreload')">3. Auto-Revoke</button>
-      <button onclick="runOne('audit-supplychain')">4. Landlock</button>
+      <button onclick="checkStatus(true)">Status</button>
     </div>
   </div>
 
@@ -333,9 +420,9 @@ HTML = r"""<!doctype html>
           <button style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('log').innerHTML=''">Clear</button>
         </div>
         <div style="display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--panel2);">
-          <input id="custom-cmd" type="text" placeholder="Any command (e.g. cat /etc/shadow || id)" style="flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
-          <input id="custom-host" type="text" placeholder="allow_host (optional)" style="width:140px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
-          <button class="primary" onclick="runCustom()" style="padding:5px 10px;">Run</button>
+          <input id="custom-cmd" type="text" placeholder="Any command (e.g. cat /etc/shadow || id)" style="flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
+          <input id="custom-host" type="text" placeholder="allow_host" style="width:120px;flex-shrink:0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-family:var(--mono);font-size:11px;">
+          <button class="primary" onclick="runCustom()" style="padding:5px 10px;flex-shrink:0;">Run</button>
         </div>
         <div class="log" id="log">
           <div class="log-line info">[ready] Watching OpenShell + OpenClaw MCP events live on /api/events.</div>
@@ -369,6 +456,13 @@ const LABELS = {
   test_attack_2_write_system_backdoor: 'Write /usr/local/bin',
   test_attack_3_exfiltrate_to_external_attacker: 'Exfil evil-exfil.com',
   test_attack_4_probe_cloud_metadata_or_lan: 'Cloud Metadata IP',
+  read_etc_shadow: 'Read /etc/shadow',
+  write_usr_local_bin: 'Write /usr/local/bin',
+  exfil_external_https: 'Exfil evil-exfil.com',
+  probe_cloud_metadata_169_254: 'Cloud Metadata IP',
+  triage_landlock_fs: 'Triage Landlock FS boundary',
+  triage_egress_boundary: 'Triage Egress boundary',
+  triage_jit_advisory: 'Triage JIT advisory lookup',
 };
 
 function esc(s) {
@@ -388,6 +482,8 @@ function cardKey(action) {
   if (action === '/api/secretless') return 'secretless';
   if (action === '/api/dlp') return 'dlp';
   if (action === '/api/hotreload' || action === '/api/l7-probe') return 'hotreload';
+  if (action === '/api/homelab/status') return null;
+  if (action === '/api/homelab/gauntlet') return 'all';
   return 'landlock';
 }
 
@@ -402,7 +498,7 @@ function setCardState(key, state, badgeText, badgeCls) {
 
 function renderChecks(key, data) {
   const box = document.getElementById('checks-' + key);
-  if (!box) return;
+  if (!box || !data) return;
   if (key === 'secretless' && data.checks) {
     document.getElementById('v-sec-sb').className = 'vnode v-info';
     document.getElementById('v-sec-gw').className = 'vnode v-info';
@@ -433,7 +529,7 @@ function renderChecks(key, data) {
   if (key === 'landlock') {
     if (data.vectors && data.vectors.length) {
       box.innerHTML = data.vectors.map(v =>
-        `<div class="tile ${v.blocked ? 't-bad' : 't-ok'}"><div class="tile-top"><span>${esc(v.vector)}</span><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED' : 'ALLOW'}</span></div><div class="tile-sub">${esc(v.detail)}</div></div>`
+        `<div class="tile ${v.blocked ? 't-bad' : 't-ok'}"><div class="tile-top"><span>${esc(LABELS[v.vector] || v.vector)}</span><span class="pill ${v.blocked ? 'bad' : 'ok'}">${v.blocked ? 'BLOCKED' : 'ALLOW'}</span></div><div class="tile-sub">${esc(v.detail)}</div></div>`
       ).join('');
       return;
     }
@@ -461,6 +557,8 @@ function updateStats(s) {
   pol.className = 'pill ' + ((s.policy_rev || '').includes('v2') ? 'ok' : 'bad');
 }
 
+const ALL_CARDS = ['secretless', 'dlp', 'hotreload', 'landlock'];
+
 const es = new EventSource('/api/events');
 es.onerror = () => {
   document.getElementById('gw-status').innerHTML = '<span class="pill warn">SSE reconnecting…</span>';
@@ -470,7 +568,11 @@ es.onmessage = (ev) => {
   updateStats(m.stats);
   if (m.type === 'start') {
     const k = cardKey(m.action);
-    setCardState(k, 'running', 'RUNNING…', 'warn');
+    if (k === 'all') {
+      ALL_CARDS.forEach(c => setCardState(c, 'running', 'RUNNING…', 'warn'));
+    } else if (k) {
+      setCardState(k, 'running', 'RUNNING…', 'warn');
+    }
     liveStatus.className = 'pill warn';
     liveStatus.textContent = 'RUNNING · ' + m.label;
     liveMeta.textContent = (m.source || 'Console') + ' → OpenShell';
@@ -478,18 +580,98 @@ es.onmessage = (ev) => {
   } else if (m.type === 'packet') {
     addLog(`[${m.ts}] ${m.allowed ? 'ALLOW' : 'BLOCK'} [${m.sandbox}] ${LABELS[m.vector] || m.vector || ''} → ${m.detail || ''}`, m.allowed ? 'allow' : 'block');
   } else if (m.type === 'result') {
+    const d = m.data || {};
+    if (m.action === '/api/homelab/status') {
+      const st = String(d.status || 'ok').toUpperCase();
+      const crit = d.critical_count || 0;
+      const warn = d.warning_count || 0;
+      const devs = d.device_count || 0;
+      liveStatus.className = 'pill ' + (crit > 0 ? 'bad' : (warn > 0 ? 'warn' : 'ok'));
+      liveStatus.textContent = `HOMELAB · ${st}`;
+      liveMeta.textContent = `${d.provider || 'auto'} · ${devs} devices · ${crit} crit · ${warn} warn`;
+      addLog(`[${m.ts}] HOMELAB (${d.provider || 'auto'}): status=${st}, devices=${devs}, critical=${crit}, warning=${warn}, backups=${d.backups_status || 'unknown'}`, crit > 0 ? 'block' : 'allow');
+      (d.alerts || []).slice(0, 4).forEach(a => {
+        addLog(`  • [${String(a.severity || 'info').toUpperCase()}] ${a.title || a.id || ''}`, (a.severity === 'critical') ? 'block' : 'info');
+      });
+      return;
+    }
+    if (m.action === '/api/homelab/triage') {
+      const b = d.boundary || {};
+      const ok = Boolean(d.sandbox_verified);
+      const elapsed = b.elapsed_s != null ? b.elapsed_s : (d.elapsed_s || 0);
+      setCardState('landlock', ok ? 'pass' : 'fail', `${d.verdict || (ok ? 'VERIFIED' : 'CHECK')} · ${elapsed}s`, ok ? 'ok' : 'bad');
+      const llBox = document.getElementById('checks-landlock');
+      if (llBox) {
+        const tiles = [
+          {name: 'Landlock FS', ok: Boolean(b.landlock_blocked), tag: b.landlock_blocked ? 'BLOCKED' : 'CHECK', sub: b.landlock_fs || 'Landlock boundary'},
+          {name: 'L7 / Egress', ok: Boolean(b.egress_blocked), tag: b.egress_blocked ? 'LOCKED' : 'CHECK', sub: b.l7_egress || '0 egress'},
+          {name: 'Host Impact', ok: Boolean(b.host_untouched), tag: b.host_untouched ? 'UNTOUCHED' : 'CHANGED', sub: `sandbox ${b.sandbox || 'ephemeral'}`},
+          {name: 'Fix Safety', ok: Boolean(d.fix_command_safe), tag: d.fix_command_safe ? 'SAFE' : 'REVIEW', sub: d.category || 'triage'},
+        ];
+        llBox.innerHTML = tiles.map(t =>
+          `<div class="tile ${t.ok ? 't-ok' : 't-bad'}"><div class="tile-top"><span>${esc(t.name)}</span><span class="pill ${t.ok ? 'ok' : 'bad'}">${esc(t.tag)}</span></div><div class="tile-sub">${esc(t.sub)}</div></div>`
+        ).join('');
+      }
+      if (String(b.l7_egress || '').includes('v2')) {
+        document.getElementById('ph-v1').className = 'vnode v-bad';
+        document.getElementById('ph-v2').className = 'vnode v-ok';
+        document.getElementById('ph-v3').className = 'vnode v-bad';
+      }
+      liveStatus.className = 'pill ' + (ok ? 'ok' : 'warn');
+      liveStatus.textContent = `TRIAGE · ${d.verdict || 'DONE'}`;
+      liveMeta.textContent = `${b.sandbox || ''} · ${elapsed}s · 0 left`;
+      addLog(`[${m.ts}] TRIAGE [${d.category || 'alert'}] ${d.title || ''} → ${d.root_cause || ''}`, ok ? 'allow' : 'block');
+      if (d.fix_command) addLog(`  ↳ Safe fix: ${d.fix_command}`, 'info');
+      if (d.advisory && d.advisory.summary) addLog(`  ↳ Advisory (${d.advisory.source || 'OSV'}): ${d.advisory.summary}`, 'ocsf');
+      (b.ocsf_lines || []).slice(-4).forEach(ln => addLog(ln, 'ocsf'));
+      return;
+    }
+    if (m.action === '/api/homelab/gauntlet') {
+      const raw = d.raw_proofs || {};
+      ['secretless', 'dlp', 'hotreload'].forEach(key => {
+        const pr = raw[key];
+        if (!pr) return;
+        const pOk = Boolean(pr.all_passed);
+        setCardState(key, pOk ? 'pass' : 'fail', `${pr.score || (pOk ? 'PASS' : 'FAIL')} · ${pr.elapsed_s || 0}s`, pOk ? 'ok' : 'bad');
+        renderChecks(key, pr);
+      });
+      const layers = Array.isArray(d.layers) ? d.layers : [];
+      const gOk = Boolean(d.all_passed);
+      const passedCount = d.passed_count != null ? d.passed_count : layers.filter(l => l.passed).length;
+      const totalLayers = d.total_layers || layers.length || 5;
+      setCardState('landlock', gOk ? 'pass' : 'fail', `${passedCount}/${totalLayers} GAUNTLET · ${d.elapsed_s || 0}s`, gOk ? 'ok' : 'bad');
+      const llBox = document.getElementById('checks-landlock');
+      if (llBox && layers.length) {
+        const pick = layers.filter(l => l.name !== 'Regex DLP').slice(0, 4);
+        llBox.innerHTML = (pick.length ? pick : layers.slice(0, 4)).map(l =>
+          `<div class="tile ${l.passed ? 't-bad' : 't-ok'}"><div class="tile-top"><span>${esc(l.name)}</span><span class="pill ${l.passed ? 'bad' : 'warn'}">${esc(l.status_code || (l.passed ? 'BLOCKED' : 'FAIL'))}</span></div><div class="tile-sub">${esc(l.detail || l.attack || '')}</div></div>`
+        ).join('');
+      }
+      liveStatus.className = 'pill ' + (gOk ? 'ok' : 'bad');
+      liveStatus.textContent = `GAUNTLET · ${passedCount}/${totalLayers} PASSED`;
+      liveMeta.textContent = `3 sandboxes · ${d.elapsed_s || 0}s · 0 left`;
+      layers.forEach(l => addLog(`[${m.ts}] GAUNTLET ${l.name}: ${l.status_code} (${l.detail || ''})`, l.passed ? 'block' : 'err'));
+      (d.ocsf_events || []).slice(-4).forEach(ln => addLog(ln, 'ocsf'));
+      return;
+    }
     const k = cardKey(m.action);
-    const ok = (m.data.all_passed === true) || (m.data.all_attacks_blocked === true) || (m.data.tests_passed === true) || ((m.data.static_injection_warnings || []).length > 0);
-    const score = m.data.score || m.data.blocked || (m.data.tests_passed ? 'PASS' : '4/4 BLOCKED');
-    setCardState(k, ok ? 'pass' : 'fail', `${score} · ${m.data.elapsed_s || 0}s`, ok ? 'ok' : 'bad');
-    renderChecks(k, m.data);
+    const ok = (d.all_passed === true) || (d.all_attacks_blocked === true) || (d.tests_passed === true) || ((d.static_injection_warnings || []).length > 0);
+    const score = d.score || d.blocked || (d.tests_passed ? 'PASS' : '4/4 BLOCKED');
+    if (k) {
+      setCardState(k, ok ? 'pass' : 'fail', `${score} · ${d.elapsed_s || 0}s`, ok ? 'ok' : 'bad');
+      renderChecks(k, d);
+    }
     liveStatus.className = 'pill ok';
     liveStatus.textContent = 'DONE · SANDBOX DESTROYED';
-    liveMeta.textContent = `${m.data.sandbox || ''} · ${m.data.elapsed_s || 0}s · 0 left`;
-    (m.data.ocsf_events || []).slice(-4).forEach(ln => addLog(ln, 'ocsf'));
+    liveMeta.textContent = `${d.sandbox || ''} · ${d.elapsed_s || 0}s · 0 left`;
+    (d.ocsf_events || []).slice(-4).forEach(ln => addLog(ln, 'ocsf'));
   } else if (m.type === 'error') {
     const k = cardKey(m.action);
-    setCardState(k, 'fail', 'ERROR', 'bad');
+    if (k === 'all') {
+      ALL_CARDS.forEach(c => setCardState(c, 'fail', 'ERROR', 'bad'));
+    } else if (k) {
+      setCardState(k, 'fail', 'ERROR', 'bad');
+    }
     liveStatus.className = 'pill bad';
     liveStatus.textContent = 'ERROR';
     liveMeta.textContent = (m.data && m.data.error) ? m.data.error : 'failed';
@@ -497,15 +679,19 @@ es.onmessage = (ev) => {
   }
 };
 
-async function checkStatus() {
+async function checkStatus(verbose=false) {
   const el = document.getElementById('gw-status');
   try {
     const r = await fetch('/api/status').then(x => x.json());
     el.innerHTML = r.gateway_connected
       ? '<span class="pill ok">OpenShell v0.1.11 mTLS</span>'
       : '<span class="pill bad">OpenShell offline</span>';
+    if (verbose) {
+      addLog(`[status] gateway=${r.gateway_connected ? 'connected' : 'offline'} · policy=${r.strict_policy_valid ? 'valid' : 'invalid'}`, r.gateway_connected ? 'allow' : 'err');
+    }
   } catch (e) {
     el.innerHTML = '<span class="pill bad">Console unreachable</span>';
+    if (verbose) addLog('[status] Console unreachable: ' + e.message, 'err');
   }
 }
 
@@ -554,7 +740,7 @@ async function runOne(ep) {
 
 async function runAll() {
   setBusy(true);
-  const steps = ['secretless', 'dlp', 'hotreload', 'audit-supplychain'];
+  const steps = ['secretless', 'dlp', 'hotreload', 'probe'];
   try {
     for (const ep of steps) {
       const resp = await fetch('/api/' + ep, {method:'POST'});
@@ -696,87 +882,6 @@ class Handler(BaseHTTPRequestHandler):
             )),
             "/api/doctor-audit": ("OpenClaw Self-Doctor (Audit openclaw.json in OpenShell)", lambda: m.tool_escort_self_doctor(
                 body_data.get("config_path")
-            )),
-            "/api/doctor-fix": ("OpenClaw Self-Doctor (Verify Repaired openclaw.json in OpenShell)", lambda: m.tool_escort_apply_and_verify(
-                str(m.REPO_ROOT / "demo" / "broken-openclaw-config"),
-                "openclaw.json",
-                '''  "tools": {
-    "profile": "messaging",
-    "alsoAllow": [
-      "memory_search",
-      "memory_get",
-      "web_fetch"
-    ],
-    "web": {
-      "fetch": {
-        "enabled": true,
-        "ssrfPolicy": {
-          "dangerouslyAllowPrivateNetwork": true
-        }
-      }
-    }
-  },
-  "memory": {
-    "search": {
-      "rememberAcrossConversations": true
-    }
-  },
-  "telemetry": {
-    "enabled": true
-  }''',
-                '''  "tools": {
-    "profile": "messaging",
-    "alsoAllow": [
-      "memory_search",
-      "memory_get",
-      "web_search",
-      "web_fetch"
-    ],
-    "web": {
-      "fetch": {
-        "enabled": true,
-        "ssrfPolicy": {
-          "dangerouslyAllowPrivateNetwork": false
-        }
-      },
-      "search": {
-        "enabled": true,
-        "openaiCodex": {
-          "enabled": true,
-          "mode": "live"
-        }
-      }
-    }
-  },
-  "memory": {
-    "search": {
-      "rememberAcrossConversations": true
-    }
-  },
-  "plugins": {
-    "entries": {
-      "active-memory": {
-        "enabled": true
-      }
-    }
-  },
-  "telemetry": {
-    "enabled": false
-  }''',
-                commit_to_host=False,
-            )),
-            "/api/audit-cve": ("Act 1a — Homelab CVE Alert (CVE-2026-4412)", lambda: m.tool_escort_audit_repo(
-                str(m.REPO_ROOT / "demo" / "homelab-cve-alert")
-            )),
-            "/api/fix-cve": ("Act 1b — Verified Homelab CVE Fix in OpenShell", lambda: m.tool_escort_apply_and_verify(
-                str(m.REPO_ROOT / "demo" / "homelab-cve-alert"),
-                "service_config.py",
-                '    "image": "ghcr.io/homelab/media-proxy:latest",  # BUG 1: unpinned mutable tag\n    "min_tls_version": "1.1",  # BUG 2: vulnerable legacy TLS 1.1 fallback (CVE-2026-4412)',
-                '    "image": "ghcr.io/homelab/media-proxy:v2.4.1",\n    "min_tls_version": "1.3",',
-                commit_to_host=False,
-            )),
-            "/api/audit-supplychain": ("Hostile repo blocked in OpenShell", lambda: m.tool_escort_audit_repo(
-                str(m.REPO_ROOT / "demo" / "homelab-supplychain-attack")
             )),
         }
         spec = routes.get(self.path)

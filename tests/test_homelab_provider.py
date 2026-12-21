@@ -240,6 +240,144 @@ class TestLmiceAdapter(unittest.TestCase):
         # Word-boundary safety: "minimal" should remain intact
         self.assertIn("minimal impact expected", blob)
 
+    @mock.patch("homelab_provider.getpass.getuser", return_value="jdoe")
+    @mock.patch("homelab_provider.socket.gethostname", return_value="alpha-box.local")
+    def test_anonymize_scrubs_actions_parenthesized_repos(self, _mock_host, _mock_user):
+        att = {
+            "device": "alpha-box",
+            "generated_at": 1790000000,
+            "status": "warn",
+            "detail": "2 actions warnings",
+            "items": [
+                {
+                    "id": "actions:alpha-box:unlocked-1",
+                    "severity": "warn",
+                    "subject": "alpha-box",
+                    "title": "alpha-box: GitHub Actions not locked (agent-workspace-linux, katteby)",
+                    "detail": "Workflows in (agent-workspace-linux, katteby) use mutable tags",
+                    "fix": "gh actions-lock",
+                    "since": 1789997000,
+                },
+                {
+                    "id": "actions:alpha-box:unlocked-2",
+                    "severity": "warn",
+                    "subject": "alpha-box",
+                    "title": "alpha-box: GitHub Actions unlocked (drills-2026-11-20-newcomer/linuxmice, secret-infra and 4 more)",
+                    "detail": "Pin actions in (drills-2026-11-20-newcomer/linuxmice, ... and 4 more)",
+                    "fix": "gh actions-lock",
+                    "since": 1789997001,
+                },
+            ],
+        }
+
+        def fake_json(cmd, timeout=10):
+            if cmd[:3] == ["lmice", "attention", "last"]:
+                return att
+            if cmd[:2] == ["lmice", "backups"]:
+                return MOCK_BACKUPS
+            if cmd[:3] == ["lmice", "fleet", "list"]:
+                return MOCK_FLEET
+            return None
+
+        with mock.patch.object(hp, "_run_json_cmd", side_effect=fake_json):
+            res = hp.get_homelab_status(provider="lmice", anonymize=True)
+
+        blob = json.dumps(res)
+        for leaked in (
+            "agent-workspace-linux",
+            "katteby",
+            "drills-2026-11-20-newcomer",
+            "linuxmice",
+            "secret-infra",
+        ):
+            self.assertNotIn(leaked.lower(), blob.lower(), f"Leaked repo name: {leaked}")
+        self.assertIn("repo-01", blob)
+        self.assertIn("repo-02", blob)
+        self.assertIn("repo-03", blob)
+        self.assertIn("repo-04", blob)
+
+    @mock.patch("homelab_provider.getpass.getuser", return_value="jdoe")
+    @mock.patch("homelab_provider.socket.gethostname", return_value="alpha-box.local")
+    def test_duplicate_cve_titles_disambiguated_and_deviceless_deduped(self, _mock_host, _mock_user):
+        att = {
+            "device": "alpha-box",
+            "generated_at": 1790000000,
+            "status": "warn",
+            "detail": "duplicate CVEs",
+            "items": [
+                {
+                    "id": "cve:alpha-box:104007",
+                    "severity": "warn",
+                    "subject": "alpha-box",
+                    "title": "CVE-2026-104007: kernel privilege escalation",
+                    "detail": "Affected kernel on alpha-box",
+                    "fix": "sudo apt upgrade",
+                    "since": 1789998000,
+                },
+                {
+                    "id": "cve:beta-win:104007",
+                    "severity": "warn",
+                    "subject": "beta-win",
+                    "title": "CVE-2026-104007: kernel privilege escalation",
+                    "detail": "Affected kernel on beta-win",
+                    "fix": "upgrade windows",
+                    "since": 1789998001,
+                },
+                {
+                    "id": "cve:global:99999:a",
+                    "severity": "warn",
+                    "subject": "",
+                    "title": "CVE-2026-99999: shared advisory",
+                    "detail": "Duplicate deviceless CVE 1",
+                    "fix": "patch",
+                    "since": 1789998002,
+                },
+                {
+                    "id": "cve:global:99999:b",
+                    "severity": "warn",
+                    "subject": "",
+                    "title": "CVE-2026-99999: shared advisory",
+                    "detail": "Duplicate deviceless CVE 2",
+                    "fix": "patch",
+                    "since": 1789998003,
+                },
+            ],
+        }
+
+        def fake_json(cmd, timeout=10):
+            if cmd[:3] == ["lmice", "attention", "last"]:
+                return att
+            if cmd[:2] == ["lmice", "backups"]:
+                return MOCK_BACKUPS
+            if cmd[:3] == ["lmice", "fleet", "list"]:
+                return MOCK_FLEET
+            return None
+
+        with mock.patch.object(hp, "_run_json_cmd", side_effect=fake_json):
+            res_raw = hp.get_homelab_status(provider="lmice", anonymize=False)
+            res_anon = hp.get_homelab_status(provider="lmice", anonymize=True)
+
+        titles_raw = [a["title"] for a in res_raw["alerts"]]
+        self.assertEqual(
+            titles_raw,
+            [
+                "alpha-box: CVE-2026-104007: kernel privilege escalation",
+                "beta-win: CVE-2026-104007: kernel privilege escalation",
+                "CVE-2026-99999: shared advisory",
+            ],
+        )
+        self.assertEqual(res_raw["summary"]["total_alerts"], 3)
+
+        titles_anon = [a["title"] for a in res_anon["alerts"]]
+        self.assertEqual(
+            titles_anon,
+            [
+                "homelab-01: CVE-2026-104007: kernel privilege escalation",
+                "node-02: CVE-2026-104007: kernel privilege escalation",
+                "CVE-2026-99999: shared advisory",
+            ],
+        )
+
 
 class TestProviderSelectionAndEnv(unittest.TestCase):
     @mock.patch("homelab_provider.shutil.which", return_value=None)

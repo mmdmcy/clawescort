@@ -34,6 +34,17 @@ def _safe_json(obj: Any) -> str:
     )
 
 
+def _truncate_words(text: str, max_len: int = 240) -> str:
+    """Truncate text cleanly at a word boundary with '…' (never mid-word)."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= max_len:
+        return s
+    cut = s[: max(1, max_len - 1)]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(",;:- ") + "…"
+
+
 def _count_ocsf(val: Any) -> int:
     if isinstance(val, int) and not isinstance(val, bool):
         return max(0, val)
@@ -266,6 +277,8 @@ def build_homelab_status_widget(status: Dict[str, Any]) -> str:
 
     privacy_pill = '<span class="hl-pill privacy">PRIVACY MODE</span>' if anonymized else ""
 
+    anon_suffix = " with anonymize=true" if anonymized else ""
+
     alert_rows: List[str] = []
     top_alert_id = ""
     for idx, raw_alert in enumerate(top_alerts):
@@ -278,7 +291,7 @@ def build_homelab_status_widget(status: Dict[str, Any]) -> str:
         sev_cls = _sev_class(sev)
         cat = str(raw_alert.get("category") or "SERVICE").strip().upper()
         title = str(raw_alert.get("title") or "Untitled alert")
-        triage_prompt = f"Triage homelab alert {aid} in OpenShell"
+        triage_prompt = f"Triage homelab alert {aid} in OpenShell{anon_suffix}"
         alert_rows.append(
             '<div class="hl-alert-row">'
             f'<span class="hl-dot {sev_cls}" title="{_e(sev)}"></span>'
@@ -295,9 +308,9 @@ def build_homelab_status_widget(status: Dict[str, Any]) -> str:
         alerts_body = '<div class="hl-empty">All systems nominal — no active alerts.</div>'
 
     triage_top_prompt = (
-        f"Triage homelab alert {top_alert_id} in OpenShell"
+        f"Triage homelab alert {top_alert_id} in OpenShell{anon_suffix}"
         if top_alert_id
-        else "Triage top homelab alert in OpenShell"
+        else f"Triage top homelab alert in OpenShell{anon_suffix}"
     )
     gauntlet_prompt = "Run Naughty Elf Gauntlet in OpenShell"
     next_anon = "false" if anonymized else "true"
@@ -524,12 +537,14 @@ def build_triage_widget(triage: Dict[str, Any]) -> str:
     badge_text = "SANDBOX VERIFIED" if verified else "ACTION NEEDED"
     badge_cls = "ok" if verified else "warn"
 
-    root_cause = str(
+    root_cause_raw = str(
         data.get("root_cause")
         or data.get("diagnosis")
         or data.get("summary")
         or "Triaged inside an ephemeral OpenShell sandbox with zero host mutation."
     )
+    root_cause = _truncate_words(root_cause_raw, max_len=240)
+    anonymized = bool(data.get("anonymized", False))
     fix_command = str(
         data.get("fix_command")
         or data.get("remediation_command")
@@ -579,7 +594,7 @@ def build_triage_widget(triage: Dict[str, Any]) -> str:
             '</div>'
         )
 
-    status_prompt = "Show homelab status"
+    status_prompt = "Show homelab status with anonymize=true" if anonymized else "Show homelab status"
     gauntlet_prompt = "Run Naughty Elf Gauntlet in OpenShell"
 
     return f"""<style>{_SHARED_CSS}
@@ -714,10 +729,11 @@ def build_triage_widget(triage: Dict[str, Any]) -> str:
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     font-size: 11px;
     font-weight: 700;
+    line-height: 1.3;
     color: var(--text-strong, #0f172a);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
   }}
   .hl-proof-v.ok {{ color: var(--ok, #16a34a); }}
   .hl-proof-v.danger {{ color: var(--danger, #dc2626); }}
@@ -1003,18 +1019,20 @@ def build_gauntlet_widget(gauntlet: Dict[str, Any]) -> str:
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     font-size: 9.5px;
     font-weight: 700;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.25;
+    white-space: normal;
+    word-break: break-word;
   }}
   .hl-v-code.ok {{ color: var(--ok, #16a34a); }}
   .hl-v-code.danger {{ color: var(--danger, #dc2626); }}
   .hl-v-det {{
     font-size: 9.5px;
+    line-height: 1.3;
     color: var(--muted, #64748b);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
   }}
 </style>
 <div class="hl-wrap">
