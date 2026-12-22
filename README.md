@@ -10,11 +10,11 @@ NemoClaw wraps the entire OpenClaw agent inside one long-lived sandbox. `clawesc
 
 Each task runs under five NVIDIA OpenShell `v0.1.11` enforcement layers:
 
-1. **Landlock LSM + zero-egress default (`v1`):** Read-only OS root (`/etc/shadow` and `/usr/local/bin` return `Errno 13`), writable `/sandbox` and `/tmp` only, and no outbound network.
+1. **Landlock LSM + zero-egress default (`v1`):** Read-only OS root (`/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` return `Errno 13`), writable `/sandbox` and `/tmp` only, and no outbound network.
 2. **Zero-restart JIT policy hot-reload + auto-revoke (`v1 -> v2 -> v3`):** One live sandbox unlocks a single binary-attributed read-only endpoint (`openshell policy update --wait`, e.g. `api.osv.dev` during CVE triage) and revokes back to zero-egress (`--remove-rule --wait`) without restarting.
 3. **Secretless credential injection (Providers v2 / `openshell-driver-db-credstore`):** Real API tokens stay in the gateway. The sandbox sees only opaque placeholders (`openshell:resolve:env:...`); OpenShell injects the real token out-of-band on an exact endpoint match and returns `403 credential_endpoint_mismatch` on any other host.
 4. **In-flight L7 DLP (`openshell/regex`):** Supervisor middleware scrubs leaked `sk-...` tokens out of allowed outbound HTTP bodies to `[REDACTED]` and emits an OCSF `FINDING:CREATE` event.
-5. **OCSF telemetry:** `[OCSF]` deny and DLP lines from `openshell logs <sb> --source sandbox` stream to the local console (`127.0.0.1:8765`).
+5. **OCSF telemetry:** `[OCSF]` deny and DLP lines from `openshell logs <sb> --source sandbox` are collected after each run and pushed to the local SSE console (`127.0.0.1:8765`).
 
 ## 2-minute quickstart
 
@@ -23,20 +23,22 @@ Works on any Linux x86_64 host with Landlock, Docker Engine 28+, and Python 3.10
 Pin `OPENSHELL_VERSION=v0.1.11` when installing OpenShell (`v0.1.13` dropped the amd64 `.deb` package and standalone Docker driver tarball):
 
 ```bash
-OPENSHELL_VERSION=v0.1.11 curl -LsSf https://raw.githubusercontent.com/NVIDIA/OpenShell/main/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/NVIDIA/OpenShell/main/install.sh | OPENSHELL_VERSION=v0.1.11 sh
+openshell status
 git clone https://github.com/mmdmcy/clawescort.git
 cd clawescort
 docker build -t clawescort-sandbox:latest .
 python3 -m unittest discover -s tests -v
 ```
 
-Lint the policies against the local OpenShell CLI:
+Lint all five policies/profiles against the local OpenShell CLI:
 
 ```bash
 openshell profile lint -f policy/clawescort-provider-profile.yaml
 openshell policy lint policy/clawescort-strict.yaml
 openshell policy lint policy/clawescort-crosshost.yaml
 openshell policy lint policy/clawescort-dlp-regex.yaml
+openshell policy lint policy/clawescort-github-ro.yaml
 ```
 
 Run the Caretaker CLI with the built-in zero-dependency `linux` provider:
@@ -45,8 +47,11 @@ Run the Caretaker CLI with the built-in zero-dependency `linux` provider:
 # anonymized homelab status snapshot (systemd, disk, load, docker, apt)
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-status --anonymize
 
-# quarantined alert/CVE triage inside an ephemeral OpenShell sandbox
+# quarantined alert/CVE triage inside an ephemeral OpenShell sandbox (optional --allow-host for JIT v1->v2->v3)
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-triage --anonymize
+
+# arbitrary command inside a zero-egress Landlock sandbox
+python3 src/clawescort_mcp.py --cli run --cmd "cat /etc/shadow || id"
 
 # 5-layer Naughty Elf security gauntlet
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli gauntlet
