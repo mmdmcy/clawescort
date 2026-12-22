@@ -697,9 +697,38 @@ def _apply_anonymization(payload: dict[str, Any], hints: dict[str, Any]) -> dict
     repo_idx = 1
     for repo in actions_repos:
         if repo.lower() not in existing_lower:
-            mapping[repo] = f"repo-{repo_idx:02d}"
+            alias = f"repo-{repo_idx:02d}"
+            mapping[repo] = alias
             existing_lower.add(repo.lower())
             repo_idx += 1
+    for repo in actions_repos:
+        if "/" in repo:
+            alias = mapping.get(repo) or f"repo-{repo_idx:02d}"
+            for seg in repo.split("/"):
+                s = seg.strip()
+                if len(s) >= 4 and s.lower() not in _ACTIONS_NON_REPO_WORDS and s.lower() not in existing_lower and not s.isdigit():
+                    mapping[s] = alias
+                    existing_lower.add(s.lower())
+
+    # 3b. Discover app/service slugs in alert subjects like "<device>/<app-slug>" (e.g. sign-in:<dev>/<app>)
+    app_idx = 1
+    for alert in payload.get("alerts") or []:
+        subj = str(alert.get("subject") or "").strip()
+        if "/" not in subj:
+            continue
+        parts = [p.strip() for p in subj.split("/") if p.strip()]
+        for seg in parts[1:]:
+            low_seg = seg.lower()
+            if len(seg) < 3 or low_seg in _NON_DEVICE_SUBJECTS or low_seg in _ACTIONS_NON_REPO_WORDS or low_seg in existing_lower:
+                continue
+            alias = f"app-{app_idx:02d}"
+            mapping[seg] = alias
+            existing_lower.add(low_seg)
+            spaced = seg.replace("-", " ").replace("_", " ").strip()
+            if spaced.lower() != low_seg and spaced.lower() not in existing_lower:
+                mapping[spaced] = alias
+                existing_lower.add(spaced.lower())
+            app_idx += 1
 
     # 4. Discover local and fleet usernames -> operator.
     usernames: set[str] = set()

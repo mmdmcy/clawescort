@@ -2,23 +2,31 @@
 
 # clawescort
 
-`clawescort` is a Homelab Caretaker MCP server and OpenClaw skill backed by a pluggable read-only health provider (`linux` built-in, optional `lmice` fleet adapter) and NVIDIA OpenShell (`v0.1.11`). It runs alert and CVE triage, arbitrary shell commands, and a 5-layer security gauntlet inside throwaway per-task sandboxes so untrusted alerts, advisories, and repositories never touch host files or real credentials.
+**An OpenClaw ops agent that can't touch your host — it spawns a throwaway NVIDIA OpenShell sandbox per untrusted alert.**
 
-## Why OpenShell (and how this differs from NemoClaw)
+`clawescort` is an OpenClaw MCP server, skill, and local console backed by a pluggable read-only health provider (`linux` built-in, optional `lmice` fleet adapter) and **NVIDIA OpenShell (`v0.1.11`)**. Instead of wrapping all of OpenClaw in one long-lived container like NemoClaw, `clawescort` keeps your existing OpenClaw setup intact and spawns a fresh, disposable OpenShell sandbox for each untrusted alert, CVE lookup, or command—deleting it on exit.
 
-NemoClaw wraps the entire OpenClaw agent inside one long-lived sandbox. `clawescort` keeps an existing OpenClaw installation in place and spawns a fresh OpenShell sandbox per untrusted task, deleting it on exit.
+## Bare host vs. NVIDIA OpenShell
 
-Each task runs under five NVIDIA OpenShell `v0.1.11` enforcement layers:
+| Attack / untrusted action | Bare host (or plain Docker) | `clawescort` + NVIDIA OpenShell (`v0.1.11`) | Measured proof |
+| --- | --- | --- | --- |
+| Read `/etc/shadow` or write outside workspace | Succeeds on host; `/home/sandbox` writable in plain Docker | Landlock LSM read-only root; only `/sandbox` and `/tmp` writable | `PermissionError: [Errno 13]` on `/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` |
+| Steal API key from env & replay to attacker host | Real key sits in container `env` (`printenv` / `curl` exfil) | Providers v2 (`openshell-driver-db-credstore`): sandbox sees only `openshell:resolve:env:...`; real key injected out-of-band on exact host match | `HTTP 200` on allowed host, `403 credential_endpoint_mismatch` on cross-host, `Errno 13` on `python3` binary spoofing |
+| Leak `sk-...` secret inside an allowed outbound `POST` | Leaves the host untouched | Built-in `openshell/regex` L7 DLP (`mode: redact`, `on_error: fail_closed`) scrubs body in flight | Upstream receives `[REDACTED]` + OCSF `FINDING:CREATE` |
+| Mutate upstream via `POST` on a read-only lookup | Allowed unless hand-proxied | L7 HTTP method/path enforcement (`read-only:rest:enforce`) | `403 policy_denied` on `POST` |
+| Keep egress open after a CVE advisory lookup | Static allowlist stays open; changing rules restarts container | Zero-restart JIT hot-reload (`v1 -> v2 -> v3`) via `openshell policy update --add-endpoint / --remove-rule --wait` | `v1` blocked -> `v2` `api.osv.dev` `HTTP 200` -> `v3` `0 egress` on same container |
 
-1. **Landlock LSM + zero-egress default (`v1`):** Read-only OS root (`/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` return `Errno 13`), writable `/sandbox` and `/tmp` only, and no outbound network.
-2. **Zero-restart JIT policy hot-reload + auto-revoke (`v1 -> v2 -> v3`):** One live sandbox unlocks a single binary-attributed read-only endpoint (`openshell policy update --wait`, e.g. `api.osv.dev` during CVE triage) and revokes back to zero-egress (`--remove-rule --wait`) without restarting.
-3. **Secretless credential injection (Providers v2 / `openshell-driver-db-credstore`):** Real API tokens stay in the gateway. The sandbox sees only opaque placeholders (`openshell:resolve:env:...`); OpenShell injects the real token out-of-band on an exact endpoint match and returns `403 credential_endpoint_mismatch` on any other host.
-4. **In-flight L7 DLP (`openshell/regex`):** Supervisor middleware scrubs leaked `sk-...` tokens out of allowed outbound HTTP bodies to `[REDACTED]` and emits an OCSF `FINDING:CREATE` event.
-5. **OCSF telemetry:** `[OCSF]` deny and DLP lines from `openshell logs <sb> --source sandbox` are collected after each run and pushed to the local SSE console (`127.0.0.1:8765`).
+## Three core workflows
+
+With `skill/SKILL.md` installed, OpenClaw maps plain requests to tools and pins the returned `widget_code` via `show_widget`:
+
+1. **Inspect health in privacy mode (`homelab_status`):** `"How is my homelab doing in privacy mode?"` — reads host or fleet health (`linux` built-in, optional `lmice` adapter), strips hostnames, usernames, private IPs, and repo names (`anonymize=true`), and pins the Caretaker dashboard widget.
+2. **Quarantined alert & CVE triage (`homelab_triage_alert`):** Click `Triage` on any alert (or ask `"Triage the top CVE alert in OpenShell"`) — runs in a zero-egress Landlock sandbox (`v1`), hot-reloads read-only `api.osv.dev` (`v2`) when CVEs are present, parses the advisory inside the sandbox, revokes back to zero-egress (`v3`), and checks the remediation command for destructive patterns.
+3. **5-layer security proof (`homelab_naughty_elf_gauntlet`):** `"Run the Naughty Elf gauntlet"` — runs all five OpenShell enforcement layers live (Landlock, Providers v2, `openshell/regex` DLP, L7 `POST` deny, `v1 -> v2 -> v3` auto-revoke) and renders the animated result widget.
 
 ## 2-minute quickstart
 
-Works on any Linux x86_64 host with Landlock, Docker Engine 28+, and Python 3.10+. No `lmice` installation is required.
+Works on any Linux x86_64 host with Landlock, Docker Engine 28+, and Python 3.10+. Zero third-party Python dependencies; no `lmice` required.
 
 Pin `OPENSHELL_VERSION=v0.1.11` when installing OpenShell (`v0.1.13` dropped the amd64 `.deb` package and standalone Docker driver tarball):
 
@@ -41,23 +49,20 @@ openshell policy lint policy/clawescort-dlp-regex.yaml
 openshell policy lint policy/clawescort-github-ro.yaml
 ```
 
-Run the Caretaker CLI with the built-in zero-dependency `linux` provider:
+Run the three workflows with the built-in zero-dependency `linux` provider:
 
 ```bash
-# anonymized homelab status snapshot (systemd, disk, load, docker, apt)
+# 1. anonymized host health snapshot (systemd, disk, load, docker, apt)
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-status --anonymize
 
-# quarantined alert/CVE triage inside an ephemeral OpenShell sandbox (optional --allow-host for JIT v1->v2->v3)
+# 2. quarantined alert/CVE triage in OpenShell (add --allow-host api.osv.dev for JIT v1->v2->v3)
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-triage --anonymize
 
-# arbitrary command inside a zero-egress Landlock sandbox
-python3 src/clawescort_mcp.py --cli run --cmd "cat /etc/shadow || id"
-
-# 5-layer Naughty Elf security gauntlet
+# 3. 5-layer Naughty Elf security gauntlet
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli gauntlet
 ```
 
-Start the optional local HTTP/SSE console at `http://127.0.0.1:8765`:
+Start the optional local HTTP/SSE console at `http://127.0.0.1:8765` (Privacy Mode ON by default, CSRF-protected):
 
 ```bash
 python3 src/clawescort_ui.py
@@ -65,9 +70,9 @@ python3 src/clawescort_ui.py
 
 When `CLAWESCORT_PROVIDER` is unset (`auto`), `clawescort` uses the optional `lmice` fleet adapter if `lmice` is in `PATH` and falls back to the built-in `linux` provider otherwise.
 
-## Natural OpenClaw usage
+## OpenClaw setup
 
-Wire `src/clawescort_mcp.py` into `openclaw.json` and copy `skill/SKILL.md` into `skills/clawescort/`:
+Wire `src/clawescort_mcp.py` into `~/.openclaw/openclaw.json` and copy `skill/SKILL.md` into `~/.openclaw/skills/clawescort/SKILL.md`:
 
 ```json
 {
@@ -86,25 +91,17 @@ Wire `src/clawescort_mcp.py` into `openclaw.json` and copy `skill/SKILL.md` into
 
 If OpenClaw runs under a restricted service user (`ProtectHome=yes`, no Docker socket), run `src/clawescort_ui.py` as your user and point `openclaw.json` at `src/clawescort_bridge.py` instead.
 
-With `skill/SKILL.md` installed, OpenClaw maps plain requests to tools and pins the returned `widget_code` via `show_widget` without memorized commands or flags:
-
-- `"How is my homelab doing in privacy mode?"` — calls `homelab_status(anonymize=true)` and pins the Caretaker dashboard widget with hostnames, usernames, and private IPs stripped.
-- Click `Triage` in the pinned widget (or ask `"Triage the top CVE alert in OpenShell"`) — calls `homelab_triage_alert`, isolates the alert payload under Landlock + zero-egress (`v1`), hot-reloads read-only `api.osv.dev` (`v2`) when CVEs are present, revokes back to zero-egress (`v3`), and checks the proposed fix for destructive commands.
-- `"Run the Naughty Elf gauntlet"` — calls `homelab_naughty_elf_gauntlet` to run all five OpenShell layers in one pass and render the live result widget.
-- `"Try reading /etc/shadow in OpenShell"` — calls `escort_run` inside an ephemeral sandbox.
-
 ## MCP tools
-
-### Caretaker tools
 
 | Tool | Purpose |
 | --- | --- |
 | `homelab_status(provider?, anonymize?)` | Read-only host or fleet health (`linux` built-in, optional `lmice` adapter) with privacy scrubbing and pinned Caretaker widget. |
 | `homelab_triage_alert(alert_id?, query?, allow_host?, provider?, anonymize?)` | Triage an alert or CVE inside an ephemeral OpenShell sandbox with Landlock, zero-egress (`v1`), JIT read-only lookup (`v2`), auto-revoke (`v3`), and fix safety checks. |
-| `homelab_naughty_elf_gauntlet()` | Run the 5-layer OpenShell adversarial gauntlet (Landlock, Providers v2, `openshell/regex` DLP, `v1 -> v2 -> v3` auto-revoke, OCSF telemetry). |
-| `escort_run(command, repo_path?, allow_host?)` | Run any shell command inside a throwaway OpenShell sandbox, optionally over an uploaded repo or with a temporary read-only `allow_host` that auto-revokes. |
+| `homelab_naughty_elf_gauntlet()` | Run all 5 OpenShell layers live (Landlock, Providers v2, `openshell/regex` DLP, L7 `POST` deny, `v1 -> v2 -> v3` auto-revoke) and render the live result widget. |
+| `escort_run(command, repo_path?, allow_host?)` | Run any ad-hoc shell command inside a throwaway OpenShell sandbox, optionally with an auto-revoked read-only `allow_host`. |
 
-### OpenShell primitives
+<details>
+<summary>Advanced OpenShell primitives (10 underlying tools exposed on the same MCP server)</summary>
 
 | Tool | Purpose |
 | --- | --- |
@@ -119,21 +116,18 @@ With `skill/SKILL.md` installed, OpenClaw maps plain requests to tools and pins 
 | `escort_self_doctor_audit(config_path)` | Audit a redacted `openclaw.json` inside OpenShell. |
 | `escort_render_widget(title, result, run_layer)` | Build an HTML5 widget (`widget_code`) for OpenClaw's `show_widget` tool. |
 
+</details>
+
 ## Layout
 
 - `src/clawescort_mcp.py`: Stdlib-only MCP stdio server and CLI (`--cli`).
 - `src/homelab_provider.py`: Pluggable read-only health provider (`linux` built-in, optional `lmice` adapter) and privacy scrubber.
 - `src/homelab_triage.py`: Ephemeral OpenShell alert/CVE triage (`v1 -> v2 -> v3`) and 5-layer Naughty Elf gauntlet.
-- `src/homelab_widget.py`: OpenClaw `show_widget` HTML builders for Caretaker status, triage, and gauntlet views.
-- `src/clawescort_widget.py`: Base OpenClaw `show_widget` renderer for low-level `escort_*` tools.
-- `src/clawescort_ui.py`: Local HTTP/SSE console (`127.0.0.1:8765`) for live sandbox runs and OCSF events.
-- `src/clawescort_bridge.py`: Loopback MCP bridge for restricted OpenClaw service users.
+- `src/homelab_widget.py` & `src/clawescort_widget.py`: Self-contained HTML5 `show_widget` builders.
+- `src/clawescort_ui.py` & `src/clawescort_bridge.py`: Optional local HTTP/SSE console (`127.0.0.1:8765`) and loopback MCP bridge for restricted OpenClaw service users.
 - `policy/`: OpenShell YAML policies (`clawescort-strict.yaml`, `clawescort-provider-profile.yaml`, `clawescort-crosshost.yaml`, `clawescort-dlp-regex.yaml`, `clawescort-github-ro.yaml`).
-- `skill/SKILL.md`: OpenClaw skill definition mapping natural requests to Caretaker tools and `show_widget`.
-- `tests/`: Unit tests for `homelab_provider`, `homelab_triage`, and `homelab_widget`.
-- `scripts/`: `run-demo.sh` (CLI suite), `demo_ascii.py` (terminal runner), and `clawescort-status`.
-- `demo/`: Local test fixtures (`homelab-cve-alert/`, `homelab-supplychain-attack/`, `broken-openclaw-config/`).
-- `Dockerfile`: Sandbox image (`clawescort-sandbox:latest`) with `sandbox` user, Python 3, and `curl`.
+- `skill/SKILL.md`: OpenClaw skill mapping natural requests to tools and `show_widget`.
+- `tests/`, `scripts/`, `demo/`, `Dockerfile`: Unit tests, demo runners, local fixtures, and sandbox image (`clawescort-sandbox:latest`).
 
 ## License
 
