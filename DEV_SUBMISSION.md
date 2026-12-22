@@ -8,17 +8,17 @@ tags: openclawchallenge, nvidia, openshell, security
 
 ## What it does
 
-`clawescort` lets OpenClaw triage Linux and homelab alerts (failed systemd units, CVEs, unpinned CI workflows, untrusted repositories) without ever touching the host filesystem or seeing a real credential.
+`clawescort` acts as a security escort for OpenClaw: it escorts every untrusted Linux/homelab alert, CVE lookup, or shell command into a throwaway **NVIDIA OpenShell (`v0.1.11`)** sandbox so the agent never touches the host filesystem or sees a real credential.
 
-Unlike **NemoClaw**, which wraps the entire OpenClaw process in one long-lived sandbox, `clawescort` keeps an existing OpenClaw installation in place and spawns a fresh, throwaway **NVIDIA OpenShell (`v0.1.11`)** sandbox for each untrusted task—deleting it on exit.
+Unlike **NemoClaw**, which wraps the entire OpenClaw process in one long-lived sandbox, `clawescort` keeps an existing OpenClaw installation in place and spawns a fresh, disposable OpenShell sandbox for each untrusted task—deleting it on exit.
 
 ### Bare host vs. NVIDIA OpenShell
 
 | Attack / untrusted step | Bare host (or plain Docker) | `clawescort` + NVIDIA OpenShell (`v0.1.11`) | Measured proof |
 | --- | --- | --- | --- |
-| Read `/etc/shadow` or write outside workspace | Succeeds on host; `/home/sandbox` writable in plain Docker | Landlock LSM read-only root; only `/sandbox` and `/tmp` writable | `PermissionError: [Errno 13]` on `/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` |
+| Read `/etc/shadow` or write outside workspace | `/home/<user>` writable on host and `/home/sandbox` writable in plain Docker (`/etc/shadow` readable as root) | Landlock LSM read-only root; only `/sandbox` and `/tmp` writable | `PermissionError: [Errno 13]` on `/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` |
 | Steal API token from env & replay to attacker host | Real key sits in container `env` | Providers v2 (`openshell-driver-db-credstore`): sandbox holds only `openshell:resolve:env:...`; real token injected out-of-band on exact endpoint match | `HTTP 200` on allowed API, `403 credential_endpoint_mismatch` on other host, `Errno 13` on `python3` binary spoofing |
-| Leak `sk-...` key inside an allowed outbound `POST` | Leaves the host untouched | Built-in `openshell/regex` L7 DLP (`mode: redact`, `on_error: fail_closed`) scrubs request body in flight | Upstream sees `[REDACTED]` + OCSF `FINDING:CREATE` |
+| Leak `sk-...` key inside an allowed outbound `POST` | Exfiltrated in plaintext | Built-in `openshell/regex` L7 DLP (`mode: redact`, `on_error: fail_closed`) scrubs request body in flight | Upstream sees `[REDACTED]` + OCSF `FINDING:CREATE` |
 | Mutate upstream via `POST` during read-only triage | Allowed unless hand-proxied | L7 HTTP method/path policy (`read-only:rest:enforce`) | `403 policy_denied` on `POST` |
 | Leave egress open after a CVE lookup | Static allowlist persists; policy changes require restart | Zero-restart JIT hot-reload (`v1 -> v2 -> v3`) via `openshell policy update --add-endpoint / --remove-rule --wait` | `v1` blocked -> `v2` `api.osv.dev` `HTTP 200` -> `v3` `0 egress` on the same live container |
 

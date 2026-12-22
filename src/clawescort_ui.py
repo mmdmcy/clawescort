@@ -341,7 +341,6 @@ HTML = r"""<!doctype html>
       <button class="primary" onclick="runOne('homelab/status')">Homelab</button>
       <button onclick="runOne('homelab/triage')">Triage</button>
       <button onclick="runOne('homelab/gauntlet')">Gauntlet</button>
-      <button id="btn-all" onclick="runAll()">All 4 Layers</button>
       <button onclick="checkStatus(true)">Status</button>
     </div>
   </div>

@@ -30,3 +30,4 @@ $CLI --cli audit --repo "$ROOT/demo/homelab-supplychain-attack"
 section "done"
 openshell sandbox list
 openshell provider list
+openshell profile list

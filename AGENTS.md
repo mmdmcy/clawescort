@@ -24,7 +24,7 @@ openshell sandbox list && openshell provider list && openshell profile list
 ```
 
 ## Where things stand
-- Local `main` holds the Homelab Caretaker + 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw + Brave + QAunxi + 4-POV judge QA verified); prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`, current `origin/main`).
+- Local `main` holds the Homelab Caretaker + 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw, browser, and multi-POV judge QA verified); prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`, current `origin/main`).
 - Kept local until the owner approves pushing to `origin/main`.
 - Remaining steps for OpenClaw Challenge: Round 2 (deadline Dec 23, 2026 11:59 PM PT — see `DEV_SUBMISSION.md`):
   1. Owner tries live OpenClaw flows and approves `git push origin main`.

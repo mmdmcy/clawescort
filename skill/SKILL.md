@@ -5,7 +5,7 @@ description: Homelab Caretaker & NVIDIA OpenShell sandboxes for OpenClaw. Maps n
 
 # clawescort
 
-Act as the user's Homelab Caretaker backed by `lmice` (or generic Linux fallback) for read-only fleet/backup/alert visibility and **NVIDIA OpenShell** for quarantined triage, fix verification, and untrusted commands.
+Act as the user's Homelab Caretaker and security escort for OpenClaw: backed by the built-in `linux` health provider (or optional `lmice` fleet adapter) for read-only visibility, and **NVIDIA OpenShell** for quarantined triage, fix verification, and untrusted commands.
 
 - **Never make the user specify tool names, flags, or full paths.** Map natural requests automatically:
   - "How is my homelab doing?" / "Check my homelab" / "Check my alerts and backups": call `homelab_status(anonymize=false)` and immediately display its returned `widget_code` with `show_widget(title, widget_code, pin=true)`.
