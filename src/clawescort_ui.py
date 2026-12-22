@@ -757,12 +757,12 @@ async function runCustom() {
 async function runOne(ep) {
   setBusy(true);
   try {
-    const opts = {method: 'POST'};
-    if (ep === 'homelab/status' || ep === 'homelab/triage') {
-      opts.headers = {'Content-Type': 'application/json'};
-      opts.body = JSON.stringify({anonymize: privacyMode});
-    }
-    const resp = await fetch('/api/' + ep, opts);
+    const payload = (ep === 'homelab/status' || ep === 'homelab/triage') ? {anonymize: privacyMode} : {};
+    const resp = await fetch('/api/' + ep, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
       addLog('ERROR: ' + (err.error || ('HTTP ' + resp.status)), 'err');
@@ -779,7 +779,11 @@ async function runAll() {
   const steps = ['secretless', 'dlp', 'hotreload', 'probe'];
   try {
     for (const ep of steps) {
-      const resp = await fetch('/api/' + ep, {method:'POST'});
+      const resp = await fetch('/api/' + ep, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: '{}',
+      });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
         addLog('STOPPED on ' + ep + ': ' + (err.error || ('HTTP ' + resp.status)), 'err');
@@ -852,9 +856,21 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
+        origin = (self.headers.get("Origin") or "").strip()
+        allowed_origins = {f"http://{HOST}:{PORT}", f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+        if origin and origin not in allowed_origins:
+            self._send(403, b'{"error":"cross-origin POST blocked"}', "application/json")
+            return
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            self._send(415, b'{"error":"Content-Type must be application/json"}', "application/json")
+            return
         try:
             length = int(self.headers.get("Content-Length") or "0")
         except ValueError:
+            self._send(400, b'{"error":"invalid Content-Length"}', "application/json")
+            return
+        if length < 0:
             self._send(400, b'{"error":"invalid Content-Length"}', "application/json")
             return
         if length > 65536:

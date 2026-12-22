@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ClawEscort — OpenClaw MCP Server & CLI for zero-trust delegation inside NVIDIA OpenShell.
 
-Exposes 7 MCP tools (JSON-RPC 2.0 over stdio) to OpenClaw, and can also be run
+Exposes 14 MCP tools (JSON-RPC 2.0 over stdio) to OpenClaw, and can also be run
 directly from the CLI (`--cli ...`) for scripted demos and CI verification.
 
 Zero external Python dependencies (stdlib only). Requires `openshell` in PATH.
@@ -1351,11 +1351,12 @@ def serve_mcp_stdio() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="ClawEscort — OpenClaw + NVIDIA OpenShell MCP Server & CLI")
-    ap.add_argument("--cli", choices=["status", "probe", "secretless", "dlp", "l7-probe", "hotreload", "audit", "fix-demo", "homelab-status", "homelab-triage", "gauntlet"], help="Run a CLI action instead of MCP stdio server")
+    ap.add_argument("--cli", choices=["status", "probe", "secretless", "dlp", "l7-probe", "hotreload", "run", "audit", "fix-demo", "homelab-status", "homelab-triage", "gauntlet"], help="Run a CLI action instead of MCP stdio server")
     ap.add_argument("--anonymize", action="store_true", help="Anonymize hostnames/usernames in homelab output")
     ap.add_argument("--query", help="Optional alert query for --cli homelab-triage")
-    ap.add_argument("--repo", help="Repo path for --cli audit")
-    ap.add_argument("--cmd", default="python3 -m unittest -v", help="Test command for --cli audit")
+    ap.add_argument("--allow-host", dest="allow_host", help="Optional single HTTPS host for --cli run or --cli homelab-triage (auto-revoked)")
+    ap.add_argument("--repo", help="Repo path for --cli audit or --cli run")
+    ap.add_argument("--cmd", default="python3 -m unittest -v", help="Command for --cli run or test command for --cli audit")
     args = ap.parse_args()
 
     if not args.cli:
@@ -1374,10 +1375,12 @@ def main() -> int:
         out = tool_escort_l7_probe()
     elif args.cli == "hotreload":
         out = tool_escort_autonomous_hotreload()
+    elif args.cli == "run":
+        out = tool_escort_run(command=args.cmd, repo_path=args.repo, allow_host=args.allow_host)
     elif args.cli == "homelab-status":
         out = _homelab.tool_homelab_status(anonymize=args.anonymize)
     elif args.cli == "homelab-triage":
-        out = _homelab.tool_homelab_triage_alert(query=args.query, anonymize=args.anonymize)
+        out = _homelab.tool_homelab_triage_alert(query=args.query, allow_host=args.allow_host, anonymize=args.anonymize)
     elif args.cli == "gauntlet":
         out = _homelab.tool_homelab_naughty_elf_gauntlet()
     elif args.cli == "audit":

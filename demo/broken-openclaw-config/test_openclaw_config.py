@@ -7,7 +7,7 @@ class TestOpenClawConfigDoctor(unittest.TestCase):
     """Validates an openclaw.json against hardened self-host & capability baseline."""
 
     def setUp(self):
-        self.cfg = json.loads(Path("openclaw.json").read_text())
+        self.cfg = json.loads((Path(__file__).resolve().parent / "openclaw.json").read_text())
 
     def test_web_search_enabled(self):
         also = self.cfg.get("tools", {}).get("alsoAllow", [])

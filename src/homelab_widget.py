@@ -952,8 +952,9 @@ def build_gauntlet_widget(gauntlet: Dict[str, Any]) -> str:
         for ly in layers
     ])
 
+    anonymized = bool(data.get("anonymized", False))
     rerun_prompt = "Run Naughty Elf Gauntlet in OpenShell"
-    status_prompt = "Show homelab status"
+    status_prompt = "Show homelab status with anonymize=true" if anonymized else "Show homelab status"
 
     return f"""<style>{_SHARED_CSS}
   .hl-g-meta {{

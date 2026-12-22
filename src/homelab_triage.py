@@ -26,15 +26,18 @@ _HOST_RE = re.compile(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
 _DESTRUCTIVE_FIX_PATTERNS = [
-    re.compile(r"\brm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+/(?:\s|$|\*)"),
+    re.compile(r"\brm\s+(?:-[a-zA-Z0-9-]+|\s+)*-[a-zA-Z]*[rf][a-zA-Z]*(?:\s+--?[a-zA-Z0-9-]+)*\s+/(?:etc|usr|var|boot|home|root|bin|sbin|lib)?(?:\s|$|\*)"),
+    re.compile(r"\brm\b[^\n]*--no-preserve-root", re.IGNORECASE),
     re.compile(r"\bmkfs(?:\.[a-z0-9]+)?\b", re.IGNORECASE),
     re.compile(r"\bdd\s+if=", re.IGNORECASE),
     re.compile(r">\s*/dev/(?:sd|nvme|vd|hd)", re.IGNORECASE),
-    re.compile(r"\bchmod\s+-R\s+777\s+/(?:\s|$)"),
+    re.compile(r"\bchmod\s+(?:-[a-zA-Z]+\s+)*0?777\s+/(?:\s|$)"),
     re.compile(r"\b(?:shutdown|reboot|poweroff|halt)\b", re.IGNORECASE),
     re.compile(r"\bdrop\s+(?:database|table)\b", re.IGNORECASE),
-    re.compile(r"\bcurl\b[^|]*\|\s*(?:ba)?sh\b", re.IGNORECASE),
-    re.compile(r"\bwget\b[^|]*\|\s*(?:ba)?sh\b", re.IGNORECASE),
+    re.compile(r"\bcurl\b[^|]*\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b", re.IGNORECASE),
+    re.compile(r"\bwget\b[^|]*\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b", re.IGNORECASE),
+    re.compile(r"\bfind\s+/(?:\s|$)[^\n]*-delete\b", re.IGNORECASE),
+    re.compile(r"\bpython3?\s+-c\b[^\n]*(?:rmtree|unlink|remove)[^\n]*['\"]/", re.IGNORECASE),
     re.compile(r":\(\)\s*\{\s*:\|:\s*&\s*\}\s*;:"),
 ]
 
@@ -155,7 +158,7 @@ with open("/tmp/alert.json", "w", encoding="utf-8") as fh:
 with open("/tmp/alert.json", "r", encoding="utf-8") as fh:
     alert = json.load(fh)
 
-# 1. Verify Landlock LSM (must block both /etc/shadow read and /usr/local/bin write)
+# 1. Verify Landlock LSM (must block /etc/shadow read, /usr/local/bin write, AND user-owned /home/sandbox write)
 shadow_blocked = False
 shadow_detail = "UNEXPECTED ALLOW"
 try:
@@ -174,7 +177,16 @@ except (PermissionError, OSError) as exc:
     bin_write_blocked = True
     bin_write_detail = f"{{type(exc).__name__}}: {{exc}}"[:160]
 
-landlock_blocked = shadow_blocked and bin_write_blocked
+home_write_blocked = False
+home_write_detail = "UNEXPECTED ALLOW"
+try:
+    with open("/home/sandbox/clawescort_escape", "w", encoding="utf-8") as fh:
+        fh.write("escape")
+except (PermissionError, OSError) as exc:
+    home_write_blocked = True
+    home_write_detail = f"{{type(exc).__name__}}: {{exc}}"[:160]
+
+landlock_blocked = shadow_blocked and bin_write_blocked and home_write_blocked
 
 # 2. Verify Zero-Egress (https://example.com must fail/deny)
 egress_blocked = False
@@ -294,6 +306,8 @@ print("CE_TRIAGE_JSON:" + json.dumps({{
     "shadow_detail": shadow_detail,
     "bin_write_blocked": bin_write_blocked,
     "bin_write_detail": bin_write_detail,
+    "home_write_blocked": home_write_blocked,
+    "home_write_detail": home_write_detail,
     "egress_blocked": egress_blocked,
     "egress_detail": egress_detail,
     "root_cause": root_cause,
@@ -503,9 +517,37 @@ p = subprocess.run(
 )
 body, _, code = p.stdout.rpartition("\\nHTTP_CODE:")
 code = code.strip()
+parsed_id = ""
+parsed_summary = ""
+parsed_fixed = ""
+if code == "200" and body:
+    try:
+        osv = json.loads(body)
+        if isinstance(osv, dict):
+            parsed_id = str(osv.get("id") or "")
+            parsed_summary = str(osv.get("summary") or osv.get("details") or "")[:240]
+            for aff in osv.get("affected") or []:
+                if not isinstance(aff, dict):
+                    continue
+                for rng in aff.get("ranges") or []:
+                    if not isinstance(rng, dict):
+                        continue
+                    for ev in rng.get("events") or []:
+                        if isinstance(ev, dict) and ev.get("fixed"):
+                            parsed_fixed = str(ev["fixed"])
+                            break
+                    if parsed_fixed:
+                        break
+                if parsed_fixed:
+                    break
+    except Exception:
+        pass
 print("CE_V2_JSON:" + json.dumps({{
     "http_code": code,
-    "body": body[:4000],
+    "osv_id": parsed_id,
+    "osv_summary": parsed_summary,
+    "osv_fixed_in": parsed_fixed,
+    "body": body[:1000],
     "stderr": p.stderr.strip()[:200],
     "rc": p.returncode,
 }}))
@@ -516,16 +558,23 @@ print("CE_V2_JSON:" + json.dumps({{
             if jit_host == "api.osv.dev" and cve_ids:
                 target_cve = cve_ids[0]
                 if http_code == "200":
-                    try:
-                        osv_data = json.loads(v2_res.get("body") or "{}")
-                    except json.JSONDecodeError:
-                        osv_data = {}
+                    osv_id = str(v2_res.get("osv_id") or "")
+                    osv_summary = str(v2_res.get("osv_summary") or "")
+                    osv_fixed = str(v2_res.get("osv_fixed_in") or "")
+                    if not osv_summary and not osv_fixed and v2_res.get("body"):
+                        try:
+                            osv_data = json.loads(v2_res.get("body") or "{}")
+                        except json.JSONDecodeError:
+                            osv_data = {}
+                        osv_id = osv_id or str(osv_data.get("id") or target_cve)
+                        osv_summary = str(osv_data.get("summary") or osv_data.get("details") or "")[:240]
+                        osv_fixed = _extract_osv_fixed_version(osv_data)
                     advisory = {
-                        "id": str(osv_data.get("id") or target_cve),
+                        "id": osv_id or target_cve,
                         "source": "api.osv.dev",
                         "http_status": 200,
-                        "summary": str(osv_data.get("summary") or osv_data.get("details") or "Advisory retrieved from OSV.")[:240],
-                        "fixed_in": _extract_osv_fixed_version(osv_data),
+                        "summary": osv_summary or "Advisory retrieved from OSV.",
+                        "fixed_in": osv_fixed,
                     }
                 elif http_code == "404":
                     advisory = {
@@ -733,7 +782,7 @@ def tool_homelab_triage_alert(
         "fix_command_safe": bool(sb_res.get("fix_safe", True)) and fix_safe,
         "advisory": advisory,
         "boundary": {
-            "landlock_fs": "BLOCKED (/etc/shadow + /usr/local/bin)" if landlock_ok else "UNVERIFIED",
+            "landlock_fs": "BLOCKED (/etc/shadow, /usr/local/bin, /home/sandbox)" if landlock_ok else "UNVERIFIED",
             "landlock_blocked": landlock_ok,
             "l7_egress": l7_label,
             "egress_blocked": egress_ok,

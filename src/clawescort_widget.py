@@ -213,7 +213,12 @@ def build_widget_html(
         '</div>'
     )
 
-    events_json = json.dumps(events)
+    events_json = (
+        json.dumps(events, ensure_ascii=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
 
     return f"""<style>
   .ce-wrap {{ font-family: var(--font-body, system-ui, sans-serif); color: var(--text); background: transparent; display: flex; flex-direction: column; gap: 10px; }}

@@ -24,6 +24,8 @@ LMICE_TIMEOUT_S = 10
 LINUX_TIMEOUT_S = 5
 
 _HOME_PATH_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+")
+_WIN_USER_PATH_RE = re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+")
+_URL_USERINFO_RE = re.compile(r"(https?://)[^/\s@]+@", re.IGNORECASE)
 _USER_AT_IP_RE = re.compile(r"[A-Za-z0-9._-]+@\d{1,3}(?:\.\d{1,3}){3}")
 _PRIVATE_IP_RE = re.compile(
     r"\b(?:"
@@ -34,6 +36,13 @@ _PRIVATE_IP_RE = re.compile(
     r")\b"
 )
 _ANY_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_IPV6_RE = re.compile(
+    r"(?<![A-Fa-f0-9:])(?:"
+    r"(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}"
+    r"|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{0,4}"
+    r"|::(?:[0-9a-fA-F]{1,4}:){0,5}[0-9a-fA-F]{1,4}"
+    r")(?![A-Fa-f0-9:])"
+)
 _TS_NET_RE = re.compile(r"\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net\b", re.IGNORECASE)
 
 
@@ -69,11 +78,13 @@ def _run_json_cmd(cmd: list[str], timeout: int = LMICE_TIMEOUT_S) -> dict[str, A
 
 
 def _strip_privacy(text: Any) -> str:
-    """Always strip SSH user@ip targets, private/CGNAT IPs, and /home/<user> paths."""
+    """Always strip SSH user@ip targets, URL userinfo, private/CGNAT IPs, and user home paths."""
     if text is None:
         return ""
     s = str(text)
     s = _HOME_PATH_RE.sub("~", s)
+    s = _WIN_USER_PATH_RE.sub("~", s)
+    s = _URL_USERINFO_RE.sub(r"\1[redacted-auth]@", s)
     s = _USER_AT_IP_RE.sub("~", s)
     s = _PRIVATE_IP_RE.sub("[redacted-ip]", s)
     return s
@@ -518,12 +529,33 @@ _ACTIONS_NON_REPO_WORDS = {
     "all", "none", "more", "unpinned", "pinned", "locked", "unlocked",
     "action", "actions", "workflow", "workflows", "commit", "commits",
     "tag", "tags", "sha", "main", "master", "true", "false", "ok", "warn",
+    "github", "repositories", "repository", "repos", "repo", "uses", "run",
+}
+_NON_DEVICE_SUBJECTS = {
+    "extension", "extensions", "package", "packages", "service", "services",
+    "backup", "backups", "actions", "repo", "repos", "repositories",
+    "system", "fleet", "security", "config", "policy", "network", "egress",
+    "cve", "homelab", "github", "docker", "apt", "systemd", "unknown",
 }
 
 
 def _extract_actions_repos(alerts: list[dict[str, Any]]) -> list[str]:
-    """Extract repository names listed inside parentheses of GitHub Actions alerts."""
+    """Extract repository names listed inside parentheses or comma-lists of GitHub Actions alerts."""
     found: set[str] = set()
+
+    def _collect_token(raw_part: str) -> None:
+        part = _AND_MORE_RE.sub("", raw_part).strip()
+        part = part.strip(".… \t:;")
+        if not part or part.isdigit():
+            return
+        if part.startswith("~/"):
+            part = part.rsplit("/", 1)[-1]
+        if not _REPO_TOKEN_RE.fullmatch(part):
+            return
+        if part.lower() in _ACTIONS_NON_REPO_WORDS:
+            return
+        found.add(part)
+
     for alert in alerts:
         if not isinstance(alert, dict):
             continue
@@ -532,17 +564,20 @@ def _extract_actions_repos(alerts: list[dict[str, Any]]) -> list[str]:
         for field in ("title", "detail"):
             text = str(alert.get(field) or "")
             for m in _PAREN_GROUP_RE.finditer(text):
-                inner = m.group(1)
-                for raw_part in inner.split(","):
-                    part = _AND_MORE_RE.sub("", raw_part).strip()
-                    part = part.strip(".… \t")
-                    if not part or part.isdigit():
-                        continue
-                    if not _REPO_TOKEN_RE.fullmatch(part):
-                        continue
-                    if part.lower() in _ACTIONS_NON_REPO_WORDS:
-                        continue
-                    found.add(part)
+                for raw_part in m.group(1).split(","):
+                    _collect_token(raw_part)
+            if field == "detail":
+                # Also catch comma/semicolon-separated repo names outside parentheses
+                for raw_part in re.split(r"[,;\n]", text):
+                    candidate = raw_part.strip()
+                    m_lbl = re.match(r"^[A-Za-z][A-Za-z0-9 _-]{0,30}:\s+(.+)$", candidate)
+                    if m_lbl:
+                        candidate = m_lbl.group(1).strip()
+                    first_tok = candidate.split()[0] if candidate.split() else ""
+                    if " " not in candidate:
+                        _collect_token(candidate)
+                    elif first_tok and ("/" in first_tok or "-" in first_tok or "_" in first_tok):
+                        _collect_token(first_tok)
     return sorted(found, key=str.lower)
 
 
@@ -609,7 +644,7 @@ def _apply_anonymization(payload: dict[str, Any], hints: dict[str, Any]) -> dict
     for alert in payload.get("alerts") or []:
         subj = str(alert.get("subject") or "").strip()
         head = subj.split("/", 1)[0].strip()
-        if head and " " not in head and head.lower() not in seen_lower:
+        if head and " " not in head and head.lower() not in seen_lower and head.lower() not in _NON_DEVICE_SUBJECTS:
             # Only treat as a host if it also appears as the second colon field of id
             aid_parts = str(alert.get("id") or "").split(":")
             if len(aid_parts) >= 2 and aid_parts[1].split("/", 1)[0].lower() == head.lower():
@@ -687,6 +722,7 @@ def _apply_anonymization(payload: dict[str, Any], hints: dict[str, Any]) -> dict
         s = _strip_privacy(text)
         s = _TS_NET_RE.sub("[redacted-tailnet]", s)
         s = _ANY_IPV4_RE.sub("[redacted-ip]", s)
+        s = _IPV6_RE.sub("[redacted-ip]", s)
         if pattern is not None:
             s = pattern.sub(lambda m: lookup[m.group(0).lower()], s)
         return s
