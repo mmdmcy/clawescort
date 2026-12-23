@@ -24,9 +24,7 @@ openshell sandbox list && openshell provider list && openshell profile list
 ```
 
 ## Where things stand
-- Local `main` holds the Homelab Caretaker + 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw, browser, and multi-POV judge QA verified); prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`, current `origin/main`).
-- Kept local until the owner approves pushing to `origin/main`.
+- `main` holds the general-purpose per-task escort, Homelab Caretaker, and 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw, browser, and multi-POV judge QA verified), with `README.md` and `DEV_SUBMISSION.md` updated to cover both general-purpose untrusted tasks and homelab alert triage, and pushed to `origin/main`; prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`).
 - Remaining steps for OpenClaw Challenge: Round 2 (deadline Dec 23, 2026 11:59 PM PT — see `DEV_SUBMISSION.md`):
-  1. Owner tries live OpenClaw flows and approves `git push origin main`.
-  2. Record 90–120s demo video in privacy mode (outline in `DEV_SUBMISSION.md`).
-  3. Publish DEV.to post (`#openclawchallenge`, **Workshop Wonders** + **North Pole Security**) and submit the mandatory NVIDIA OpenShell feedback survey.
+  1. Record 90–120s demo video in privacy mode (outline in `DEV_SUBMISSION.md`).
+  2. Publish DEV.to post (`#openclawchallenge`, **Workshop Wonders** + **North Pole Security**) and submit the mandatory NVIDIA OpenShell feedback survey.

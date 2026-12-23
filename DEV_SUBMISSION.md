@@ -1,5 +1,5 @@
 ---
-title: "My OpenClaw ops agent can't touch my host — it spawns a throwaway OpenShell sandbox per alert"
+title: "My OpenClaw agent can't touch my host — it spawns a throwaway OpenShell sandbox per untrusted task"
 published: false
 tags: openclawchallenge, nvidia, openshell, security
 ---
@@ -8,9 +8,9 @@ tags: openclawchallenge, nvidia, openshell, security
 
 ## What it does
 
-`clawescort` acts as a security escort for OpenClaw: it escorts every untrusted Linux/homelab alert, CVE lookup, or shell command into a throwaway **NVIDIA OpenShell (`v0.1.11`)** sandbox so the agent never touches the host filesystem or sees a real credential.
+`clawescort` acts as a general-purpose per-task security escort for OpenClaw — not limited to CVEs or server alerts. It isolates any untrusted command, repository audit, staged code patch, config check, or homelab/Linux alert in a throwaway **NVIDIA OpenShell (`v0.1.11`)** sandbox deleted on exit, so the agent never touches the host filesystem or sees a real credential.
 
-Unlike **NemoClaw**, which wraps the entire OpenClaw process in one long-lived sandbox, `clawescort` keeps an existing OpenClaw installation in place and spawns a fresh, disposable OpenShell sandbox for each untrusted task—deleting it on exit.
+Unlike **NemoClaw**, which wraps the entire OpenClaw process in one long-lived sandbox, `clawescort` keeps an existing OpenClaw installation in place and spawns a fresh, disposable OpenShell sandbox for each untrusted task. Unlike **plain Docker or static-allowlist workers**, it keeps real keys out of container `env`, blocks writes to `/home/sandbox` via Landlock LSM, redacts `sk-...` tokens in flight, and hot-reloads or revokes network egress with zero container restart.
 
 ### Bare host vs. NVIDIA OpenShell
 
@@ -24,11 +24,12 @@ Unlike **NemoClaw**, which wraps the entire OpenClaw process in one long-lived s
 
 ## How it works
 
-OpenClaw orchestrates three core workflows via `skill/SKILL.md` and `src/clawescort_mcp.py` (stdlib-only Python 3.10+, zero third-party Python dependencies):
+OpenClaw orchestrates four workflows via `skill/SKILL.md` and `src/clawescort_mcp.py` (stdlib-only Python 3.10+, zero third-party Python dependencies). The 14-tool MCP server groups into 6 everyday workflow tools and 8 underlying verification and helper primitives:
 
-1. **Read-only health check (`homelab_status`):** Ships with a built-in zero-dependency `linux` provider (failed systemd units, disk usage, load average, unhealthy Docker containers, upgradable `apt` packages) and an optional `lmice` fleet adapter. Privacy mode (`anonymize=true`) strips hostnames, usernames, private/IPv6 IPs, and repository names before pinning an interactive OpenClaw `show_widget` card.
-2. **Quarantined alert & CVE triage (`homelab_triage_alert`):** Spawns a zero-egress Landlock sandbox (`v1`), verifies `/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` all return `Errno 13`, and analyzes the alert payload inside the sandbox. When CVE IDs are present, OpenShell hot-reloads a single binary-attributed read-only endpoint (`v2`, `api.osv.dev`), parses the OSV advisory summary and fixed version inside the sandbox, revokes back to zero-egress (`v3`) with zero restart, and checks proposed remediation commands against destructive patterns before returning a `show_widget` verdict card.
-3. **5-layer Naughty Elf Gauntlet (`homelab_naughty_elf_gauntlet`):** Runs all five OpenShell enforcement layers live in one pass—Landlock LSM, Providers v2 secretless credentials, `openshell/regex` in-flight DLP redaction (`[REDACTED]` + OCSF `FINDING:CREATE`), L7 `POST` denial, and zero-restart `v1 -> v2 -> v3` auto-revoke—and pins an animated result widget.
+1. **Sandboxed execution, repo auditing, and staged patch verification (`escort_run`, `escort_audit_repo`, `escort_apply_and_verify`, `escort_self_doctor_audit`):** Run arbitrary commands, scan untrusted repositories for prompt injections, audit redacted `openclaw.json` files, or verify a proposed code patch against tests inside a throwaway zero-egress Landlock sandbox before touching the host (`commit_to_host` defaults to `false`). Optional `allow_host` opens one read-only HTTPS host and auto-revokes it on exit.
+2. **Read-only health check (`homelab_status`):** Ships with a built-in zero-dependency `linux` provider (failed systemd units, disk usage, load average, unhealthy Docker containers, upgradable `apt` packages) and an optional `lmice` fleet adapter. Privacy mode (`anonymize=true`) strips hostnames, usernames, private/IPv6 IPs, and repository names before pinning an interactive OpenClaw `show_widget` card.
+3. **Quarantined alert & CVE triage (`homelab_triage_alert`):** Acts as a safe triager and fix verifier that never silently mutates the host. Spawns a zero-egress Landlock sandbox (`v1`), verifies `/etc/shadow`, `/usr/local/bin`, and `/home/sandbox` all return `Errno 13`, and analyzes the alert payload inside the sandbox. When CVE IDs are present, OpenShell hot-reloads a single binary-attributed read-only endpoint (`v2`, `api.osv.dev`), parses the OSV advisory summary and fixed version inside the sandbox, revokes back to zero-egress (`v3`) with zero restart, and checks proposed remediation commands against destructive patterns before returning a `show_widget` verdict card.
+4. **5-layer Naughty Elf Gauntlet (`homelab_naughty_elf_gauntlet`):** Runs all five OpenShell enforcement layers live in one pass—Landlock LSM, Providers v2 secretless credentials, `openshell/regex` in-flight DLP redaction (`[REDACTED]` + OCSF `FINDING:CREATE`), L7 `POST` denial, and zero-restart `v1 -> v2 -> v3` auto-revoke—and pins an animated result widget.
 
 ### OpenClaw wiring
 
@@ -56,13 +57,13 @@ If OpenClaw runs under a restricted service account (`ProtectHome=yes`, no Docke
 *(Embed 90–120s privacy-mode recording here.)*
 
 1. `0:00–0:20` — **OpenClaw Caretaker widget (privacy mode):** Ask OpenClaw `"How is my homelab doing in privacy mode?"`. OpenClaw calls `homelab_status(anonymize=true)` and pins the Caretaker widget with hostnames, usernames, and private IPs stripped.
-2. `0:20–0:55` — **Quarantined CVE triage (`v1 -> v2 -> v3`):** Click `Triage` on a CVE alert. OpenShell starts a zero-egress Landlock sandbox (`v1`), hot-reloads read-only `api.osv.dev` (`v2`) to fetch the advisory, revokes back to zero-egress (`v3`), and returns a verified non-destructive remediation command.
+2. `0:20–0:55` — **Quarantined CVE triage (`v1 -> v2 -> v3`) + arbitrary sandboxed command/repo check:** Click `Triage` on a CVE alert to show zero-egress startup (`v1`), read-only `api.osv.dev` hot-reload (`v2`), and zero-restart revoke (`v3`) returning a non-destructive remediation command; then run an arbitrary `escort_run` or `escort_audit_repo` check inside a fresh throwaway sandbox to show the same isolation applies to any untrusted task or repository.
 3. `0:55–1:35` — **5-layer Naughty Elf Gauntlet:** Ask OpenClaw `"Run the Naughty Elf gauntlet"`. Show Landlock `Errno 13`, Providers v2 (`403 credential_endpoint_mismatch`, L7 `POST` deny, binary attribution), `openshell/regex` scrubbing `sk-...` to `[REDACTED]` with OCSF `FINDING:CREATE`, and `v1 -> v2 -> v3` auto-revoke.
 4. `1:35–1:50` — **Clean teardown:** Run `openshell sandbox list`, `openshell provider list`, and `openshell profile list` to confirm zero leftover resources.
 
 ## Track
 
-**Workshop Wonders** — `clawescort` solves a daily Linux/SRE operations workflow inside OpenClaw: turning noisy alerts and CVEs into isolated, reproducible triage with verified remediation commands and zero host exposure.
+**Workshop Wonders** — `clawescort` solves both daily Linux/SRE alert triage and general-purpose untrusted code/command verification inside OpenClaw: every risky command, repository audit, staged patch, or CVE lookup runs in a disposable sandbox with verified output and zero host exposure.
 
 ## North Pole Security: NVIDIA OpenShell Award
 
@@ -99,6 +100,8 @@ cd clawescort
 docker build -t clawescort-sandbox:latest .
 python3 -m unittest discover -s tests -v
 
+python3 src/clawescort_mcp.py --cli run --cmd "uname -a"
+python3 src/clawescort_mcp.py --cli audit
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-status --anonymize
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-triage --anonymize
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli gauntlet
