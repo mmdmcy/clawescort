@@ -1,6 +1,6 @@
 ---
 title: "My OpenClaw agent can't touch my host — it spawns a throwaway OpenShell sandbox per untrusted task"
-published: false
+published: true
 tags: openclawchallenge, nvidia, openshell, security
 ---
 
@@ -110,10 +110,6 @@ CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-status --a
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli homelab-triage --anonymize
 CLAWESCORT_PROVIDER=linux python3 src/clawescort_mcp.py --cli gauntlet
 ```
-
-## Agent Session
-
-*(Optional: embed curated public OpenClaw session transcript before publishing.)*
 
 ## Disclosures
 

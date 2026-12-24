@@ -24,7 +24,8 @@ openshell sandbox list && openshell provider list && openshell profile list
 ```
 
 ## Where things stand
-- `main` holds the general-purpose per-task escort, Homelab Caretaker, and 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw, browser, and multi-POV judge QA verified), with `README.md` and `DEV_SUBMISSION.md` updated to cover both general-purpose untrusted tasks and homelab alert triage, and pushed to `origin/main`; prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`).
-- Remaining steps for OpenClaw Challenge: Round 2 (deadline Dec 23, 2026 11:59 PM PT — see `DEV_SUBMISSION.md`):
-  1. Record 90–120s demo video in privacy mode (outline in `DEV_SUBMISSION.md`).
-  2. Publish DEV.to post (`#openclawchallenge`, **Workshop Wonders** + **North Pole Security**) and submit the mandatory NVIDIA OpenShell feedback survey.
+- `main` holds the general-purpose per-task escort, Homelab Caretaker, and 5-Layer Naughty Elf Gauntlet build (`31/31` tests passing, live OpenClaw, browser, and multi-POV judge QA verified), with `README.md` and `DEV_SUBMISSION.md` updated to cover both general-purpose untrusted tasks and homelab alert triage; prior v1 sandbox proof is tagged locally at `archive-v1-escort` (`5aa8990`).
+- OpenClaw Challenge: Round 2 submission is complete:
+  - Demo video (64s, 1280x720, privacy mode, zoomed & captioned) published on GitHub Release `v0.1.0`: `https://github.com/mmdmcy/clawescort/releases/download/v0.1.0/clawescort-demo.mp4`
+  - DEV.to post published (`#openclawchallenge`, `#nvidia`, `#openshell`, `#security`, **Workshop Wonders** + **North Pole Security**): `https://dev.to/mmdmcy/my-openclaw-agent-cant-touch-my-host-it-spawns-a-throwaway-openshell-sandbox-per-untrusted-task-gkc`
+  - Mandatory 4-question NVIDIA OpenShell feedback survey submitted (`https://dev.to/survey/openshell-feedback-survey-9c7dbf60`).
