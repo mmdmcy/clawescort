@@ -54,12 +54,16 @@ If OpenClaw runs under a restricted service account (`ProtectHome=yes`, no Docke
 
 ## Demo
 
-*(Embed 90–120s privacy-mode recording here.)*
+<video controls width="100%">
+  <source src="https://github.com/mmdmcy/clawescort/releases/download/v0.1.0/clawescort-demo.mp4" type="video/mp4">
+</video>
 
-1. `0:00–0:20` — **OpenClaw Caretaker widget (privacy mode):** Ask OpenClaw `"How is my homelab doing in privacy mode?"`. OpenClaw calls `homelab_status(anonymize=true)` and pins the Caretaker widget with hostnames, usernames, and private IPs stripped.
-2. `0:20–0:55` — **Quarantined CVE triage (`v1 -> v2 -> v3`) + arbitrary sandboxed command/repo check:** Click `Triage` on a CVE alert to show zero-egress startup (`v1`), read-only `api.osv.dev` hot-reload (`v2`), and zero-restart revoke (`v3`) returning a non-destructive remediation command; then run an arbitrary `escort_run` or `escort_audit_repo` check inside a fresh throwaway sandbox to show the same isolation applies to any untrusted task or repository.
-3. `0:55–1:35` — **5-layer Naughty Elf Gauntlet:** Ask OpenClaw `"Run the Naughty Elf gauntlet"`. Show Landlock `Errno 13`, Providers v2 (`403 credential_endpoint_mismatch`, L7 `POST` deny, binary attribution), `openshell/regex` scrubbing `sk-...` to `[REDACTED]` with OCSF `FINDING:CREATE`, and `v1 -> v2 -> v3` auto-revoke.
-4. `1:35–1:50` — **Clean teardown:** Run `openshell sandbox list`, `openshell provider list`, and `openshell profile list` to confirm zero leftover resources.
+Direct MP4 (64s, 1280x720, privacy mode): [clawescort-demo.mp4](https://github.com/mmdmcy/clawescort/releases/download/v0.1.0/clawescort-demo.mp4)
+
+1. `0:00–0:11` — **OpenClaw Caretaker widget (privacy mode):** Ask OpenClaw `"How is my homelab doing in privacy mode?"`. OpenClaw calls `homelab_status(anonymize=true)` and pins the Caretaker widget with hostnames, usernames, and private IPs stripped (`homelab-01`, `node-04`, `repo-01..05`).
+2. `0:11–0:28` — **Quarantined CVE triage (`v1 -> v2 -> v3`) + arbitrary sandboxed command (`escort_run`):** `homelab_triage_alert` runs inside a zero-egress Landlock sandbox (`v1`), hot-reloads read-only `api.osv.dev` (`v2`), and revokes back to zero-egress (`v3`); then `escort_run` runs an untrusted command attempting to read `/etc/shadow` and hits `PermissionError: [Errno 13]`.
+3. `0:28–0:58` — **5-layer Naughty Elf Gauntlet:** Runs live on the Security Console and zooms into every layer — Providers v2 (`5/5`, `403 credential_endpoint_mismatch`), `openshell/regex` DLP (`2/2`, `sk-...` -> `[REDACTED]` + OCSF), zero-restart `v1 -> v2 -> v3` auto-revoke (`7/7`), and Landlock LSM (`5/5`, `31.76s`) — followed by the animated OpenClaw Gauntlet widget.
+4. `0:58–1:04` — **Clean teardown:** Live stdout of `openshell sandbox list`, `openshell provider list`, and `openshell profile list` confirming zero leftover resources.
 
 ## Track
 
